@@ -54,9 +54,10 @@
     # écrivent noeud.log ici. root:postgres 2770 : postgres y écrit, personne d'autre ne lit.
     - { chemin: /var/log/wakatnet, proprietaire: root, groupe: postgres, mode: "2770" }
 
-# Code copié depuis une archive des seuls fichiers que Git connaît (suivis, ou nouveaux et non ignorés) : un
-# fichier ignoré (*.key, *.pem, clients.local.conf, .env, node_modules) n'arrive jamais sur le nœud, même
-# présent dans la copie de travail du poste de contrôle. Deux archives : un changement d'infra/ seul ne
+# Code copié depuis une archive des seuls fichiers SUIVIS par Git (revue du 21/12, I8 : « --others » ajoutait les
+# fichiers nouveaux et non ignorés, donc un api.env ou un secret.conf préparé sous infra/ partait sur le nœud en
+# 0644). Un fichier nouveau doit être ajouté à Git (git add) avant le déploiement ; un fichier ignoré (*.key, *.pem,
+# *.env, clients.local.conf, node_modules) n'arrive jamais sur le nœud. Deux archives : un changement d'infra/ seul ne
 # redémarre pas l'API ni ne réinstalle ses dépendances.
 - name: Répertoire temporaire des archives, sur le poste de contrôle
   delegate_to: localhost
@@ -74,7 +75,7 @@
     cmd: |
       set -euo pipefail
       cd {{ wakatnet_depot | quote }}
-      git ls-files -z --cached --others --exclude-standard -- {{ item.chemins | map('quote') | join(' ') }} \
+      git ls-files -z --cached -- {{ item.chemins | map('quote') | join(' ') }} \
         | while IFS= read -r -d '' f; do [ -f "$f" ] && printf '%s\0' "$f"; done \
         | tar --null -T - --owner=0 --group=0 --numeric-owner -cf {{ (noeud_wakatnet_tmp.path ~ '/' ~ item.nom ~ '.tar') | quote }}
     executable: /bin/bash

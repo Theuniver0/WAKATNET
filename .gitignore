@@ -19,6 +19,14 @@ secrets/
 !apps/api/tests/racines-essai/feuille.pem
 *.p12
 *.pfx
+# Revue du 21/12 (I8) : fichiers d'environnement et de mots de passe des nœuds (api.env, maint.env, pg-roles.env…),
+# secret.conf de pgBackRest, .pgpass, inventaire Ansible réel. Exceptions : modèles sans secret, déjà versionnés.
+*.env
+!infra/freeradius/production.env
+!radius/tests/surcharges/test.env
+secret.conf
+.pgpass
+infra/ansible/inventaire.yml
 wireguard/*.conf
 infra/**/clients.local.conf
 
