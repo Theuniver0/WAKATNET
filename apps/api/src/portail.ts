@@ -309,16 +309,23 @@ ${lien ? `<a class="btn" href="${esc(lien)}">Se connecter maintenant</a><p class
 <a class="btn" href="/p/${esc(req.params.site)}/forfaits${esc(suffixe(c))}">Réessayer</a><a class="btn sec" href="${ici}">Actualiser</a>`));
       }
       const panne = req.query.m === "panne" ? `<p class="erreur">Le service de paiement ne répond pas. Patientez ou réessayez dans quelques minutes.</p>` : "";
+      const etat = `/p/${req.params.site}/etat/${req.params.ref}`;
+      // Interrogation de l'état : recharge la page dès que le statut quitte ceux de `attendus`, `max` fois toutes les 3 s.
+      const interroger = (attendus: string[], max: number) => `<script>var n=0,a=${JSON.stringify(attendus)},t=setInterval(function(){if(++n>${max}){clearInterval(t);return}var x=new XMLHttpRequest();x.open("GET",${JSON.stringify(etat)});
+x.onload=function(){try{var r=JSON.parse(x.responseText);if(a.indexOf(r.statut)<0){clearInterval(t);location.reload()}}catch(e){}};x.send()},3000)</script>`;
       if (e.statut === "EXPIRED") {
-        return envoyer(rep, page("En attente", `<h1>Paiement non confirmé</h1>${panne}<p>Si vous avez payé, votre ticket apparaîtra ici dès la confirmation de l'opérateur. Revenez sur cette page.</p>
-<a class="btn" href="${ici}">Actualiser</a><a class="btn sec" href="/p/${esc(req.params.site)}/forfaits${esc(suffixe(c))}">Nouvel achat</a>`));
+        // Revue du 21/12 (I3) : le client revient souvent de la page MoneyFusion après les 3 min du portail, alors que
+        // son paiement est encore en cours chez l'opérateur. La page ne s'interrogeait plus et proposait « Nouvel
+        // achat » : un second paiement, donc un double débit. Elle s'interroge désormais encore 10 min (le rapprochement
+        // continue 24 h), et met en garde avant tout nouvel achat.
+        return envoyer(rep, page("En attente", `<h1>Paiement en attente de confirmation</h1>${panne}<p>Si vous avez validé le paiement, <strong>ne payez pas une seconde fois</strong> : votre ticket apparaîtra ici dès la confirmation de l'opérateur. Cette page se met à jour toute seule.</p>
+<a class="btn" href="${ici}">Actualiser</a><p class="petit">Vous n'avez rien validé sur votre téléphone ? <a href="/p/${esc(req.params.site)}/forfaits${esc(suffixe(c))}">Faire un nouvel achat</a></p>
+${interroger(["EXPIRED", "CREATED", "PENDING"], 200)}`, `<noscript><meta http-equiv="refresh" content="15"></noscript>`));
       }
       // CREATED ou PENDING : attente, interrogation toutes les 3 s pendant 3 min (§7.2).
-      const etat = `/p/${req.params.site}/etat/${req.params.ref}`;
       return envoyer(rep, page("En attente", `<h1>Validez le paiement</h1>${panne}<p>Validez sur votre téléphone. Cette page se met à jour toute seule.</p>
 <a class="btn sec" href="${ici}">Actualiser</a>
-<script>var n=0,t=setInterval(function(){if(++n>60){clearInterval(t);return}var x=new XMLHttpRequest();x.open("GET",${JSON.stringify(etat)});
-x.onload=function(){try{var r=JSON.parse(x.responseText);if(r.statut!=="CREATED"&&r.statut!=="PENDING"){clearInterval(t);location.reload()}}catch(e){}};x.send()},3000)</script>`,
+${interroger(["CREATED", "PENDING"], 60)}`,
         `<noscript><meta http-equiv="refresh" content="5"></noscript>`));
     });
 
