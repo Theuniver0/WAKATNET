@@ -16,6 +16,22 @@ services:
       timeout: 3s
       retries: 30
 
+  # Revue du 21/12 (B1) : vraie réplique par flux (même script que la matrice RADIUS), pour prouver que l'agent
+  # tient wg0 sur un nœud en récupération, où LISTEN est refusé.
+  replique:
+    image: postgres:16.15@sha256:f9a7b9ebf6f56201f949db745e47bc423c0f0f8294bafe991cc10bf74b029657
+    env_file: [{ path: ./jeu.secrets, required: true }]
+    environment:
+      WAKATNET_PRIMAIRE: postgres
+    entrypoint: ["/opt/ha/replique.sh"]
+    volumes:
+      - ../../../radius/tests/ha:/opt/ha:ro
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -h 127.0.0.1 -U wakatnet_admin -d wakatnet"]
+      interval: 2s
+      timeout: 3s
+      retries: 60
+
   agent:
     image: wakatnet-test-wg:local
     # Interfaces WireGuard (TUN) et espaces de noms réseau : banc de test seulement.
@@ -25,6 +41,7 @@ services:
       PGHOST: postgres
       PGDATABASE: wakatnet
       PGUSER: wk_wg
+      WAKATNET_TEST_REPLIQUE: replique
     volumes:
       - ../../../infra/nftables:/depot/infra/nftables:ro
     depends_on:

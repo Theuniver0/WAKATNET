@@ -20,6 +20,7 @@ ADMIN="$(alea)"; WG="$(alea)"
 {
   echo "POSTGRES_PASSWORD=$ADMIN"
   echo "WAKATNET_PG_WG_PASSWORD=$WG"
+  echo "WAKATNET_PG_REPLICATION_PASSWORD=$(alea)"
   echo "PGPASSWORD=$WG"
   echo "WAKATNET_TEST_ADMIN_URL=postgresql://wakatnet_admin:$ADMIN@postgres:5432/wakatnet"
 } > jeu.secrets
@@ -34,6 +35,16 @@ $C up -d --wait postgres >/dev/null
 $C exec -T -e PGUSER=wakatnet_admin -e PGDATABASE=wakatnet postgres bash /depot/infra/sql/migrer.sh 2>&1 \
   | grep -v "^ATTENTION : WAKATNET_PG_\(RADIUS\|ACCT\|MAINT\|COA\|API\)_PASSWORD absent" \
   | grep -vE '^(\(1 row\)| pg_advisory_xact_lock *|-+|application : .*| *)$'
+
+etape "Réplique par flux (revue du 21/12, B1)"
+$C exec -T -e PGUSER=wakatnet_admin -e PGDATABASE=wakatnet postgres bash -c '
+  psql -X -q -tA -c "SELECT pg_create_physical_replication_slot('"'"'noeud_b'"'"')" >/dev/null
+  printf "%s\n" "host replication wk_replication all scram-sha-256" >> "$PGDATA/pg_hba.conf"
+  psql -X -q -tA -c "SELECT pg_reload_conf()" >/dev/null'
+$C up -d --wait replique >/dev/null
+[ "$($C exec -T replique psql -X -tA -U wakatnet_admin -d wakatnet -c 'SELECT pg_is_in_recovery()')" = t ] \
+  || { echo "ÉCHEC : la réplique n'est pas en récupération"; exit 1; }
+echo "réplique en récupération"
 $C up -d agent >/dev/null
 
 etape "Tests Go (-race) : planification, puis interface WireGuard réelle et boucle NOTIFY"
