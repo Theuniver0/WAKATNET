@@ -159,6 +159,9 @@ dans sh -c '! ls -d /var/lib/wakatnet-essai/donnees.* 2>/dev/null' || { echo "É
 if dans pgrep -u wakatnet-essai >/dev/null; then echo "ÉCHEC : processus de l'essai encore en vie"; exit 1; fi
 [ "$(dans df -B1M --output=avail /var/lib | tail -1 | tr -d ' ')" -gt $(( MARGE - 100 )) ] || { echo "ÉCHEC : place non rendue"; exit 1; }
 echo "remplissage arrêté par le surveillant (marge $MARGE Mio), copie effacée"
+# Revue du 21/12 (B3) : l'essai précédent avait écrit « ok: true » ; une sortie anticipée doit le remplacer.
+pg python3 -c 'import json; e = json.load(open("/var/lib/wakatnet/essai-restauration.json")); assert e["ok"] is False and e["ecarts"], e; print("résultat remplacé :", e["ecarts"][0])' \
+  || { echo "ÉCHEC : essai interrompu, mais l'ancien résultat « ok » est resté"; exit 1; }
 
 etape "Atteinte au grand livre après la sauvegarde : l'essai doit la détecter"
 ID="$(pg psql -X -q -tA -d wakatnet -c "SELECT max(id) FROM ledger.ecriture WHERE transaction_id IN

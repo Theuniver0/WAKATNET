@@ -35,6 +35,29 @@ PGBIN="${WAKATNET_PGBIN:-/usr/lib/postgresql/16/bin}"
 BASE="${WAKATNET_BASE:-wakatnet}"
 ISOLE="${WAKATNET_ESSAI_UTILISATEUR:-wakatnet-essai}"
 
+# Revue du 21/12 (B3) : le résultat n'était écrit qu'en fin d'essai. Toute sortie anticipée (isolement, place disque,
+# restauration, WAL, réponse suspecte, surveillant) laissait le « ok » du mois précédent, et la santé, qui ne lit que
+# ce fichier, ne voyait rien pendant 35 jours. Toute sortie sans résultat écrit pose donc « ok: false ».
+RESULTAT_ECRIT=0
+ecrire_echec() {
+  local code="$1" tmp
+  [ "$RESULTAT_ECRIT" = 1 ] && return 0
+  install -d "$(dirname "$RESULTAT")" 2>/dev/null || return 0
+  tmp="$(mktemp "$(dirname "$RESULTAT")/.essai.XXXXXX" 2>/dev/null)" || return 0
+  python3 -c '
+import json, sys
+print(json.dumps({"fin": sys.argv[1], "ok": False, "etiquette": None,
+                  "ecarts": ["essai interrompu avant son terme (code de sortie %s) : voir journalctl -u wakatnet-essai-restauration" % sys.argv[2]]},
+                 ensure_ascii=False))' "$(date -u +%Y-%m-%dT%H:%M:%SZ)" "$code" > "$tmp" 2>/dev/null \
+    && chmod 0644 "$tmp" && mv "$tmp" "$RESULTAT" || rm -f "$tmp" || true
+}
+fin_essai() {
+  local code=$?
+  if [ -n "${NETTOYER:-}" ]; then nettoyer; fi
+  [ "$code" = 0 ] || ecrire_echec "$code"
+}
+trap fin_essai EXIT
+
 [ "$(id -u)" = 0 ] || { echo "ÉCHEC : à lancer en root (unité wakatnet-essai-restauration)" >&2; exit 1; }
 uid_isole="$(id -u "$ISOLE" 2>/dev/null)" || { echo "ÉCHEC : utilisateur système $ISOLE absent (rôle Ansible noeud_wakatnet)" >&2; exit 1; }
 if [ "$uid_isole" = 0 ] || [ "$uid_isole" = "$(id -u postgres)" ]; then
@@ -140,7 +163,7 @@ nettoyer() {
   if [ -n "${SERVEUR:-}" ]; then wait "$SERVEUR" 2>/dev/null || true; fi
   rm -rf "$DONNEES" "$WAL" "$PGBR" "$CONF" || true
 }
-trap nettoyer EXIT
+NETTOYER=1   # piège EXIT unique (fin_essai) : nettoyage, puis résultat d'échec si besoin
 # Réponse de l'instance restaurée : non fiable. Chaque ligne doit suivre le motif, sinon l'essai échoue.
 essai_lire() {
   local motif="$1" requete="$2" sortie
@@ -361,6 +384,7 @@ print(json.dumps({"fin": sys.argv[6], "ok": ok == "true", "etiquette": etiquette
   "$ok" "$etiquette" "$duree" "$lignes_ledger" "$comptes" "$(date -u +%Y-%m-%dT%H:%M:%SZ)" > "$tmp"
 chmod 0644 "$tmp"
 mv "$tmp" "$RESULTAT"
+RESULTAT_ECRIT=1
 echo "essai de restauration : sauvegarde $etiquette restaurée en ${duree} s ; grand livre : $lignes_ledger"
 if [ "$ok" = true ]; then
   echo "essai de restauration : RÉUSSI"
