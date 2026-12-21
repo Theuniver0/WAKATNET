@@ -19,6 +19,7 @@ Les rôles vérifient la **présence** et les droits de ces fichiers, jamais leu
 | Fichier | Propriétaire, mode | Contenu |
 |---|---|---|
 | `/etc/wireguard/wk-noeuds.key` | root, 0600 | clé privée WireGuard du lien entre nœuds (`wg genkey`) |
+| `/etc/wireguard/wg0.key` | root, 0600 | clé privée WireGuard de `wg0`, l'interface des routeurs (`wg genkey`) ; sa clé publique (`wg pubkey < /etc/wireguard/wg0.key`) va dans `WAKATNET_NOEUDS` (`cle`) de `api.env` |
 | `/etc/wakatnet/freeradius.secrets` | root:freerad, 0640 | `WAKATNET_PG_RADIUS_PASSWORD`, `WAKATNET_PG_ACCT_PASSWORD` |
 | `/etc/wakatnet/pg-roles.env` | root, 0600 | les mots de passe des rôles lus par `migrer.sh` (`WAKATNET_PG_*_PASSWORD`) |
 | `/etc/wakatnet/api.env`, `coa.env`, `maint.env`, `sante.env`, `wg-agent.env` | root, 0600 | variables des unités (voir chaque unité dans `infra/systemd/`) |
@@ -31,6 +32,10 @@ Variables du frontal et du pare-feu (ADR 0016), dans l'inventaire :
 - `frontal_ipv6` ;
 - `parefeu_port_ssh` : **le port SSH réel**. Une erreur se corrige seule en 5 minutes, par le retour arrière programmé.
 - `parefeu_retour_delai` : délai du retour arrière, en secondes (300). Il remet la table et le fichier précédents (audit du 13/11/2026).
+
+Sur le poste de contrôle : **Go**, de la version de `apps/wg-agent/go.mod` ou plus récente. Le rôle `noeud_wakatnet` y compile `wg-agent` (statique, amd64, reproductible) depuis les seuls fichiers suivis par Git, puis le copie dans `/opt/wakatnet/bin/wg-agent` et redémarre l'agent si le binaire a changé (revue du 21/12/2026, B2). Les modules Go sont vérifiés par `go.sum`.
+
+Le rôle `wireguard` crée `wg0` (`wg-quick@wg0`, adresse `wg0_ip`/16, port `parefeu_port_wg0`, aucun pair : `wakatnet-wg-agent` les pose). Un changement de sa configuration redémarre `wg0`, ce qui retire les pairs : l'agent est redémarré aussitôt et les réaligne, mais les routeurs décrochent quelques secondes. FreeRADIUS et l'agent démarrent après `wg0`.
 
 Dans le dépôt de contrôle, non versionnés : `inventaire.yml` (copie de `inventaire.exemple.yml`), `cles/pgdg.asc`, et la clé de l'éditeur de FreeRADIUS. Ces clés publiques sont vérifiées à la main, empreinte comprise.
 

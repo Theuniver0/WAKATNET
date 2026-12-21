@@ -104,6 +104,54 @@
   register: noeud_wakatnet_code
   notify: [Installer les dépendances de l'API, Générer le client Prisma]
 
+# Revue du 21/12/2026 (B2) : rien n'installait /opt/wakatnet/bin/wg-agent, que lance wakatnet-wg-agent.service.
+# Compilé sur le poste de contrôle (Go >= celui de apps/wg-agent/go.mod), depuis les fichiers suivis par Git :
+# statique (CGO_ENABLED=0), amd64 comme le Node installé plus haut, reproductible (-trimpath, -buildvcs=false),
+# donc la copie ne change rien tant que le code ne change pas. -mod=readonly : les modules sont vérifiés par go.sum.
+- name: Sources de wg-agent, sans fichier non suivi
+  delegate_to: localhost
+  become: false
+  ansible.builtin.shell:
+    cmd: |
+      set -euo pipefail
+      cd {{ wakatnet_depot | quote }}
+      mkdir -p {{ (noeud_wakatnet_tmp.path ~ '/wg-agent-src') | quote }}
+      git ls-files -z --cached -- apps/wg-agent \
+        | while IFS= read -r -d '' f; do [ -f "$f" ] && printf '%s\0' "$f"; done \
+        | tar --null -T - -cf - | tar -xf - -C {{ (noeud_wakatnet_tmp.path ~ '/wg-agent-src') | quote }}
+    executable: /bin/bash
+  changed_when: false
+
+- name: Compiler wg-agent sur le poste de contrôle
+  delegate_to: localhost
+  become: false
+  ansible.builtin.command:
+    argv: [go, build, -trimpath, -buildvcs=false, -ldflags=-s -w, -o, "{{ noeud_wakatnet_tmp.path }}/wg-agent", .]
+    chdir: "{{ noeud_wakatnet_tmp.path }}/wg-agent-src/apps/wg-agent"
+  environment:
+    CGO_ENABLED: "0"
+    GOOS: linux
+    GOARCH: amd64
+    GOFLAGS: -mod=readonly
+  changed_when: false
+
+- name: Répertoire des binaires
+  ansible.builtin.file:
+    path: "{{ wakatnet_racine }}/bin"
+    state: directory
+    owner: root
+    group: root
+    mode: "0755"
+
+- name: Binaire de wg-agent
+  ansible.builtin.copy:
+    src: "{{ noeud_wakatnet_tmp.path }}/wg-agent"
+    dest: "{{ wakatnet_racine }}/bin/wg-agent"
+    owner: root
+    group: root
+    mode: "0755"
+  notify: Redémarrer wg-agent
+
 - name: Archives effacées du poste de contrôle
   delegate_to: localhost
   become: false

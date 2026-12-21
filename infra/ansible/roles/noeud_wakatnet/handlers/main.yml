@@ -37,3 +37,10 @@
     cmd: npx --no-install prisma generate
     chdir: "{{ wakatnet_racine }}/apps/api"
   changed_when: true
+
+# Peut passer au premier flush_handlers, avant que l'unité soit installée : try-restart ne fait rien sur une
+# unité absente ou arrêtée (« Minuteries et services » la démarre ensuite) et redémarre une unité active. Un
+# nouveau binaire ne prend effet qu'au redémarrage ; l'agent réaligne wg0 en démarrant.
+- name: Redémarrer wg-agent
+  ansible.builtin.command: systemctl try-restart wakatnet-wg-agent.service  # noqa: command-instead-of-module (try-restart absent du module)
+  changed_when: true

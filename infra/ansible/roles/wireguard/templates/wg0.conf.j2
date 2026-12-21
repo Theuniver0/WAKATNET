@@ -1,0 +1,10 @@
+# WAKATNET — interface des routeurs (SPEC §6.1, D8). Gérée par Ansible : ne pas modifier à la main.
+# Aucun pair ici : wakatnet-wg-agent les aligne sur la base. Pas de SaveConfig : wg-quick ne réécrit jamais ce
+# fichier avec les pairs de l'agent. Aucune clé privée ici : PostUp la lit dans /etc/wireguard/wg0.key (root, 0600).
+# Adresse en /16 : la route connectée couvre les /32 des routeurs, que l'agent ajoute après le démarrage (wg-quick
+# ne pose de routes que pour les pairs présents au démarrage, et il n'y en a aucun). Les /32 de wk-noeuds
+# (10.213.255.0/24) restent plus précis et passent par wk-noeuds.
+[Interface]
+Address = {{ wg0_ip }}/16
+ListenPort = {{ parefeu_port_wg0 }}
+PostUp = wg set %i private-key /etc/wireguard/wg0.key

@@ -4,8 +4,9 @@
 # existants restent en place ; seuls les enrôlements et révocations attendent.
 [Unit]
 Description=WAKATNET : réconciliation des pairs WireGuard
-After=postgresql.service network-online.target
-Wants=network-online.target
+# wg0 avant l'agent (revue B2) : sans elle, chaque tour échoue jusqu'à sa création.
+After=postgresql.service network-online.target wg-quick@wg0.service
+Wants=network-online.target wg-quick@wg0.service
 
 [Service]
 Type=simple

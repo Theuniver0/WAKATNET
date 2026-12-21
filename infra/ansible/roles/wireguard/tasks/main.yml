@@ -20,6 +20,28 @@
     mode: "0600"
   notify: Redémarrer wk-noeuds
 
+# wg0 (routeurs) : revue du 21/12/2026, B2. Aucune procédure ne créait wg0, sur laquelle FreeRADIUS écoute et dont
+# wakatnet-wg-agent tient les pairs (l'agent ne crée jamais l'interface). Même schéma que wk-noeuds.
+- name: La clé privée de wg0 existe (créée à la main, 0600)
+  ansible.builtin.stat:
+    path: /etc/wireguard/wg0.key
+  register: wireguard_cle_wg0
+
+- name: Exiger la clé privée de wg0
+  ansible.builtin.assert:
+    that:
+      - wireguard_cle_wg0.stat.exists
+      - wireguard_cle_wg0.stat.mode == "0600"
+      - wireguard_cle_wg0.stat.pw_name == "root"
+    fail_msg: "/etc/wireguard/wg0.key absente ou mal protégée : la créer à la main (wg genkey, root, 0600)."
+
+- name: "Configuration de wg0 (sans pair ni clé privée)"
+  ansible.builtin.template:
+    src: wg0.conf.j2
+    dest: /etc/wireguard/wg0.conf
+    mode: "0600"
+  notify: [Redémarrer wg0, Réaligner les pairs de wg0]
+
 - name: Pare-feu de wg0 (routeurs) et du lien entre nœuds
   ansible.builtin.copy:
     src: "{{ wakatnet_depot }}/infra/nftables/wakatnet.nft"
@@ -37,6 +59,12 @@
 - name: Interface wk-noeuds active au démarrage
   ansible.builtin.systemd_service:
     name: wg-quick@wk-noeuds
+    enabled: true
+    state: started
+
+- name: Interface wg0 active au démarrage
+  ansible.builtin.systemd_service:
+    name: wg-quick@wg0
     enabled: true
     state: started
 
