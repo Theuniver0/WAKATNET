@@ -234,6 +234,48 @@ test("changement de fournisseur refusé tant que des paiements sont ouverts (rel
   });
 });
 
+test("revue du 21/12 (I2, migration 0054) : un paiement MoneyFusion sans jeton depuis plus de 2 min ne bloque plus le remplacement du compte", async () => {
+  await avecApp(async (app) => {
+    const v = await vendeur(app, "compte I2");
+    const r = await creer(app, v, "07");
+    if (r.statut !== "cree") assert.fail(r.statut);
+    const { URL_API } = await import("./aide.ts");
+    const pg = (await import("pg")).default;
+    const essai = async (): Promise<string> => {
+      const c = new pg.Client({ connectionString: URL_API });
+      await c.connect();
+      try {
+        await c.query("BEGIN");
+        await c.query("SELECT set_config('wakatnet.tenant_id', $1, true)", [v.tenant]);
+        const [a] = (await c.query("SELECT app.compte_marchand_avant_verification(false) AS r")).rows;
+        let e = "ok";
+        try { await c.query("SELECT app.compte_marchand_enregistrer('mock', $1)", [Buffer.alloc(40)]); } catch (x) { e = (x as Error).message; }
+        await c.query("ROLLBACK");
+        return `${a.r}/${/paiements encore ouverts/.test(e) ? "refus" : e}`;
+      } finally {
+        await c.end();
+      }
+    };
+    const poser = (champs: string) => sql(URL_ADMIN, `UPDATE app.payment SET ${champs} WHERE reference = $1`, [r.reference]);
+    // Propriété : seul le cas « MoneyFusion, sans jeton, créé il y a plus de 2 min » est ignoré ; tout autre paiement
+    // ouvert, dans sa fenêtre de 24 h, garde le refus de 0037.
+    const cas: [string, string][] = [
+      ["fournisseur = 'moneyfusion', statut = 'CREATED', reference_fournisseur = NULL, cree_le = now() - interval '3 minutes'", "ok/ok"],
+      ["fournisseur = 'moneyfusion', statut = 'EXPIRED', reference_fournisseur = NULL, cree_le = now() - interval '3 minutes'", "ok/ok"],
+      ["fournisseur = 'moneyfusion', statut = 'CREATED', reference_fournisseur = NULL, cree_le = now() - interval '30 seconds'", "paiements_ouverts/refus"],
+      ["fournisseur = 'moneyfusion', statut = 'PENDING', reference_fournisseur = 'jeton-essai', cree_le = now() - interval '3 minutes'", "paiements_ouverts/refus"],
+      ["fournisseur = 'moneyfusion', statut = 'EXPIRED', reference_fournisseur = 'jeton-essai', cree_le = now() - interval '3 hours'", "paiements_ouverts/refus"],
+      ["fournisseur = 'mock', statut = 'CREATED', reference_fournisseur = NULL, cree_le = now() - interval '3 minutes'", "paiements_ouverts/refus"],
+      ["fournisseur = 'moneyfusion', statut = 'PENDING', reference_fournisseur = 'jeton-essai', verifier_jusqu_au = now() - interval '1 second'", "ok/ok"],
+    ];
+    for (const [champs, attendu] of cas) {
+      await poser("verifier_jusqu_au = now() + interval '24 hours'");
+      await poser(champs);
+      assert.equal(await essai(), attendu, champs);
+    }
+  });
+});
+
 test("audit du 13/11/2026 (migration 0037) : changement de compte marchand et création de paiement sérialisés par la ligne du compte", async () => {
   await avecApp(async (app) => {
     const { URL_API } = await import("./aide.ts");
