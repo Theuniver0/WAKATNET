@@ -72,6 +72,11 @@ export class ConfigInvalide extends Error {}
 export function lireConfig(env: NodeJS.ProcessEnv = process.env): Config {
   const urlBase = env.WAKATNET_API_DATABASE_URL;
   if (!urlBase) throw new ConfigInvalide("WAKATNET_API_DATABASE_URL manquant");
+  // Revue du 21/12 (I7) : exigée en production, comme l'URL du portail. Sans elle, l'adresse des webhooks envoyée à
+  // MoneyFusion, les liens des courriels et les commandes d'enrôlement visaient en silence api.wakatnet.invalid.
+  if (!env.WAKATNET_API_URL_PUBLIQUE && env.NODE_ENV === "production") {
+    throw new ConfigInvalide("WAKATNET_API_URL_PUBLIQUE exigée en production : adresse des webhooks, des courriels et de l'enrôlement");
+  }
   const urlPublique = env.WAKATNET_API_URL_PUBLIQUE ?? "https://api.wakatnet.invalid";
   if (!/^https:\/\/[a-z0-9.-]+(:[0-9]{1,5})?$/.test(urlPublique)) {
     throw new ConfigInvalide("WAKATNET_API_URL_PUBLIQUE : https://hôte[:port], sans chemin");
