@@ -173,8 +173,9 @@ SH
 docker cp "$DEPOT/infra/sql/." "$A:/opt/wakatnet/infra/sql/"
 docker cp "$DEPOT/infra/noeud/essai-restauration.sh" "$A:/opt/wakatnet/infra/noeud/essai-restauration.sh"
 docker cp "$DEPOT/infra/systemd/wakatnet-essai-restauration.service" "$A:/etc/systemd/system/wakatnet-essai-restauration.service"
-docker exec "$A" bash -c 'chmod 0755 /opt/wakatnet/infra/noeud/essai-restauration.sh &&
-  printf "[Service]\nEnvironment=WAKATNET_ESSAI_MARGE_MIO=256\n" > /etc/systemd/system/wakatnet-essai-restauration.service.d/banc.conf &&
+# Revue du 15/11 (P4) : plus de chmod ici, il cachait un script non exécutable dans Git (échec 203/EXEC en production).
+docker exec "$A" test -x /opt/wakatnet/infra/noeud/essai-restauration.sh || echec "essai-restauration.sh non exécutable tel que livré"
+docker exec "$A" bash -c 'printf "[Service]\nEnvironment=WAKATNET_ESSAI_MARGE_MIO=256\n" > /etc/systemd/system/wakatnet-essai-restauration.service.d/banc.conf &&
   systemctl daemon-reload'
 docker exec -u postgres -e PGDATABASE=wakatnet -e PGUSER=postgres "$A" bash /opt/wakatnet/infra/sql/migrer.sh > "$TMP/migrer.log" 2>&1 \
   || { tail -20 "$TMP/migrer.log"; echec "migrations sur A"; }

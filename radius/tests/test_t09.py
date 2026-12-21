@@ -379,8 +379,33 @@ def test_unites_systemd_de_la_coupure_valides():
                         "/depot/infra/systemd/wakatnet-coupure.timer"], capture_output=True, text=True)
     # Seul manque toléré : l'exécutable installé sur le nœud (comme aux tickets 06 et 07).
     autres = [l for l in (v.stdout + v.stderr).splitlines()
-              if l.strip() and "/opt/wakatnet/coupure/coupure.ts" not in l and "/usr/bin/node" not in l]
+              if l.strip() and "/opt/wakatnet/infra/coupure/coupure.ts" not in l and "/usr/bin/node" not in l]
     assert autres == [], autres
+
+
+def test_chaque_unite_lance_un_fichier_deploye_et_executable():
+    """Revues du 15/11 (P3, P4) : chaque chemin /opt/wakatnet/… d'un ExecStart= doit exister dans le dépôt à la
+    place où l'archive d'Ansible le dépose (racine du dépôt → /opt/wakatnet), et un script lancé directement doit
+    être exécutable dans Git. Le banc posait chmod 0755 et l'unité de coupure visait /opt/wakatnet/coupure/."""
+    import glob, re
+    depot = "/depot"
+    vus = 0
+    for unite in sorted(glob.glob(f"{depot}/infra/systemd/*.service")):
+        for ligne in open(unite, encoding="utf-8"):
+            if not ligne.startswith("ExecStart="):
+                continue
+            jetons = ligne.split("=", 1)[1].split()
+            for j in jetons:
+                # Seul infra/ est monté dans le conteneur de test (apps/ est éprouvé par le banc unite-api) ;
+                # bin/ : binaires compilés (wg-agent), installés par le rôle noeud_wakatnet.
+                if not j.startswith("/opt/wakatnet/infra/"):
+                    continue
+                local = depot + j[len("/opt/wakatnet"):]
+                assert os.path.isfile(local), f"{unite} : {j} n'existe pas dans le dépôt ({local})"
+                if jetons[0] == j:
+                    assert os.access(local, os.X_OK), f"{unite} : {j} lancé directement mais non exécutable"
+                vus += 1
+    assert vus >= 3, vus
 
 
 def test_primaire_en_lecture_seule_aucun_envoi_et_anomalie_signalee(fauxnas):
