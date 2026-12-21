@@ -310,3 +310,46 @@ func TestIPPubliqueDuRouteurNotee(t *testing.T) {
 	})
 	b.intacte(t)
 }
+
+// Revue du 21/12 (B1) : sur une RÉPLIQUE, PostgreSQL refuse LISTEN. L'agent doit quand même tenir wg0 par
+// sondage : un routeur créé sur le primaire apparaît sur l'interface du nœud de réplique, puis en disparaît
+// à sa révocation. Avant le correctif, la session échouait à LISTEN et aucun tour n'avait jamais lieu.
+func TestRepliqueSansListenSondagePeriodique(t *testing.T) {
+	admin := os.Getenv("WAKATNET_TEST_ADMIN_URL")
+	if admin == "" || os.Getenv("WAKATNET_TEST_REPLIQUE") == "" {
+		t.Skip("WAKATNET_TEST_ADMIN_URL ou WAKATNET_TEST_REPLIQUE absent")
+	}
+	t.Setenv("PGHOST", os.Getenv("WAKATNET_TEST_REPLIQUE"))
+	b := ouvrir(t)
+	ctx, arreter := context.WithCancel(context.Background())
+	defer arreter()
+	a := &Agent{WG: b.wg, Nom: iface, Journal: journal()}
+	go a.Boucle(ctx, 300*time.Millisecond, 200*time.Millisecond)
+
+	c, err := pgx.Connect(ctx, admin)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer c.Close(context.Background())
+	var tenant, site, routeur int64
+	var ip string
+	if err := c.QueryRow(ctx, "INSERT INTO app.tenant (nom) VALUES ('wg-agent-replique') RETURNING id").Scan(&tenant); err != nil {
+		t.Fatal(err)
+	}
+	if err := c.QueryRow(ctx, "INSERT INTO app.site (tenant_id, nom) VALUES ($1, 's') RETURNING id", tenant).Scan(&site); err != nil {
+		t.Fatal(err)
+	}
+	k := cle(t)
+	if err := c.QueryRow(ctx, `INSERT INTO app.router (tenant_id, site_id, overlay_ip, shortname, wg_public_key)
+	                           SELECT $1, $2, coalesce(max(overlay_ip), '10.213.9.0'::inet) + 1, 'r-wg-replique-' || $1::bigint, $3
+	                             FROM app.router WHERE overlay_ip << '10.213.9.0/24'::inet
+	                           RETURNING id, host(overlay_ip) || '/32 '`, tenant, site, k.String()).Scan(&routeur, &ip); err != nil {
+		t.Fatal(err)
+	}
+	attendre(t, 5*time.Second, func() bool { return b.pairs(t)[k] == ip })
+	if _, err := c.Exec(ctx, "UPDATE app.router SET actif = false WHERE id = $1", routeur); err != nil {
+		t.Fatal(err)
+	}
+	attendre(t, 5*time.Second, func() bool { _, la := b.pairs(t)[k]; return !la })
+	b.intacte(t)
+}

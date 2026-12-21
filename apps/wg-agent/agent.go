@@ -198,11 +198,38 @@ func (a *Agent) session(ctx context.Context, periode time.Duration) error {
 		return err
 	}
 	defer conn.Close(context.Background())
+	lire := LireBase(conn)
+	noter := NoterBase(conn)
+	// Revue du 21/12 (B1) : PostgreSQL refuse LISTEN en récupération. Sur une réplique (nœud B, ou A revenu en
+	// réplique), l'agent ne faisait donc jamais aucun tour et wg0 restait vide. Réplique : sondage seul, toutes
+	// les `periode` ; dès que la base est promue, la session se termine et la suivante pose LISTEN.
+	replique, err := enRecuperation(ctx, conn)
+	if err != nil {
+		return err
+	}
+	if replique {
+		a.Journal.Info("réplique : sondage périodique, sans LISTEN", "periode_s", periode.Seconds())
+		for {
+			if a.cycle(ctx, lire, noter) {
+				return nil
+			}
+			select {
+			case <-ctx.Done():
+				return nil
+			case <-time.After(periode):
+			}
+			if replique, err = enRecuperation(ctx, conn); err != nil {
+				return err
+			}
+			if !replique {
+				a.Journal.Info("base promue : reconnexion avec LISTEN")
+				return nil
+			}
+		}
+	}
 	if _, err := conn.Exec(ctx, "LISTEN wakatnet_pairs"); err != nil {
 		return err
 	}
-	lire := LireBase(conn)
-	noter := NoterBase(conn)
 	for {
 		if a.cycle(ctx, lire, noter) {
 			return nil
@@ -217,4 +244,10 @@ func (a *Agent) session(ctx context.Context, periode time.Duration) error {
 			return err
 		}
 	}
+}
+
+func enRecuperation(ctx context.Context, conn *pgx.Conn) (bool, error) {
+	var r bool
+	err := conn.QueryRow(ctx, "SELECT pg_is_in_recovery()").Scan(&r)
+	return r, err
 }
