@@ -44,12 +44,15 @@
     path: "{{ item.chemin }}"
     state: directory
     owner: "{{ item.proprietaire }}"
+    group: "{{ item.groupe | default('root') }}"
     mode: "{{ item.mode }}"
   loop:
     - { chemin: "{{ wakatnet_racine }}", proprietaire: root, mode: "0755" }
     - { chemin: /etc/wakatnet, proprietaire: root, mode: "0750" }
     - { chemin: /var/lib/wakatnet, proprietaire: postgres, mode: "0755" }
-    - { chemin: /var/log/wakatnet, proprietaire: root, mode: "0750" }
+    # Revue du 15/11 (P1) : promouvoir-b.sh et rejoindre-en-replique.sh tournent en postgres (RUNBOOK) et
+    # écrivent noeud.log ici. root:postgres 2770 : postgres y écrit, personne d'autre ne lit.
+    - { chemin: /var/log/wakatnet, proprietaire: root, groupe: postgres, mode: "2770" }
 
 # Code copié depuis une archive des seuls fichiers que Git connaît (suivis, ou nouveaux et non ignorés) : un
 # fichier ignoré (*.key, *.pem, clients.local.conf, .env, node_modules) n'arrive jamais sur le nœud, même
