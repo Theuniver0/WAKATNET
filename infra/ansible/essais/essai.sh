@@ -197,6 +197,12 @@ grep -oE "FreeRADIUS [0-9.]+ refusé[^\"]*" "$TMP/fr.log" | head -1
 grep -q "FreeRADIUS $FREERADIUS_DISTRIB refusé" "$TMP/fr.log" || { tail -20 "$TMP/fr.log"; echec "refus de version attendu"; }
 
 etape "7. B promu, A redémarré par systemd : la garde refuse un second primaire"
+# Revue du 15/11 (P2) : la garde ne passe qu'après le tunnel wk-noeuds (sinon pair « injoignable », démarrage permis).
+for n in "$A" "$B"; do
+  docker exec "$n" systemctl show postgresql@16-main -p After --value | tr ' ' '\n' | grep -qx 'wg-quick@wk-noeuds.service' \
+    || echec "PostgreSQL n'est pas ordonné après wg-quick@wk-noeuds sur $n"
+done
+echo "PostgreSQL ordonné après wg-quick@wk-noeuds (garde du double primaire après le tunnel)"
 docker exec -u postgres "$B" psql -X -q -tA -c "SELECT pg_promote(true, 60)" >/dev/null
 [ "$(docker exec -u postgres "$B" psql -X -tA -c 'SELECT pg_is_in_recovery()')" = f ] || echec "B n'est pas promu"
 if docker exec "$A" systemctl restart postgresql@16-main >/dev/null 2>&1; then echec "A a redémarré en primaire alors que B l'est"; fi
