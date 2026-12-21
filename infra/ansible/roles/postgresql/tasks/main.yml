@@ -65,6 +65,13 @@
     mode: "0644"
     content: |
       # WAKATNET (Ansible) : refuse de démarrer en primaire si l'autre nœud l'est déjà (revue de sécurité E1).
+      # Revue du 15/11 (P2) : la garde interroge le pair PAR wk-noeuds. Sans ordre, elle pouvait passer avant
+      # le tunnel, trouver le pair « injoignable » et laisser démarrer un second primaire ; listen_addresses
+      # visait aussi une adresse encore absente. Wants= et non Requires= : un tunnel en panne ne doit pas
+      # empêcher l'authentification locale (règle 1) ; la garde décide alors seule, comme avant.
+      [Unit]
+      Wants=wg-quick@wk-noeuds.service
+      After=wg-quick@wk-noeuds.service
       [Service]
       Environment=PGDATA={{ postgresql_data_dir }}
       Environment=WAKATNET_PG_PAIR={{ wk_noeuds_pair_ip }}
