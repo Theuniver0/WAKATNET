@@ -307,3 +307,24 @@ test("revue de sécurité M7 : le portail transmet la source ; un tiers qui épu
     assert.equal((await payer("203.0.113.8")).statusCode, 303, "le hotspot, derrière l'IP de son routeur, achète");
   });
 });
+
+test("revue du 21/12 (I3) : paiement EXPIRED au retour de la page du fournisseur → la page s'interroge encore et met en garde contre un second paiement", async () => {
+  await avecApp(async (app) => {
+    const v = await vendeur(app, "portail I3");
+    const { ref, cookie } = await acheter(app, v, "07");
+    // Délai du portail (3 min) dépassé pendant que le client valide chez l'opérateur.
+    await sql(URL_ADMIN, "UPDATE app.payment SET expire_le = now() - interval '1 second' WHERE reference = $1", [ref]);
+    await sql(URL_ADMIN, "SELECT app.paiements_expirer()");
+    assert.equal((await statut(ref)).statut, "EXPIRED");
+    const r = await app.inject({ url: `/p/${v.publicId}/achat/${ref}${ctx}`, headers: { cookie } });
+    assert.match(r.body, /ne payez pas une seconde fois/);
+    assert.match(r.body, /setInterval/, "la page EXPIRED s'interroge encore");
+    assert.match(r.body, /\["EXPIRED","CREATED","PENDING"\]/, "rechargée dès que le statut quitte EXPIRED");
+    assert.ok(Buffer.byteLength(r.body) < 100 * 1024);
+    // Succès tardif (P7) : la page suivante donne le ticket.
+    new MockProvider(v.secret, null).confirmer(ref);
+    await app.paiement!.rapprocher(ref, BigInt(v.tenant));
+    const t = await app.inject({ url: `/p/${v.publicId}/achat/${ref}${ctx}`, headers: { cookie } });
+    assert.match(t.body, /class="code">[0-9A-Z]{8}</);
+  });
+});
