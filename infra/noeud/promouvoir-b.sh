@@ -39,6 +39,13 @@ journal() {
   if command -v logger >/dev/null; then logger -t wakatnet-promotion -- "$*" || true; fi
 }
 
+# Revue du 15/11 (P1) : le journal doit être inscriptible AVANT toute action. Sinon `set -e` arrêtait le script
+# entre la confirmation et pg_promote, sans rien promouvoir, au pire moment.
+if ! { mkdir -p "$(dirname "$JOURNAL")" && touch "$JOURNAL"; } 2>/dev/null; then
+  echo "REFUS : journal du nœud $JOURNAL non inscriptible pour $(id -un) : rien n'a été fait." >&2
+  exit 1
+fi
+
 if [ "$("${PSQL[@]}" -c 'SELECT pg_is_in_recovery()')" != t ]; then
   echo "ce nœud est déjà primaire : rien à faire"
   exit 0

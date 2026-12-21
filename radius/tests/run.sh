@@ -278,6 +278,16 @@ if [ "$#" = 0 ]; then
   else
     echo "promotion abandonnée sans la confirmation exacte (attendu)"
   fi
+  # Revue du 15/11 (P1) : journal non inscriptible (cas de production : /var/log/wakatnet sans droit pour postgres) :
+  # refus AVANT toute question ni action, avec un message clair. Le banc ne passe plus seulement par /tmp.
+  sortie_p1="$(printf 'PROMOUVOIR\n' | $C exec -T postgres_b env WAKATNET_PG_PAIR=172.29.215.99 PGUSER=wakatnet_admin \
+       WAKATNET_JOURNAL_NOEUD=/proc/wakatnet-interdit/noeud.log bash /depot/infra/noeud/promouvoir-b.sh --raison "essai" 2>&1)" \
+    && { echo "ÉCHEC : promotion lancée sans journal inscriptible"; INDISPO=1; }
+  if printf '%s' "$sortie_p1" | grep -q "non inscriptible" && ! printf '%s' "$sortie_p1" | grep -q "Tapez PROMOUVOIR"; then
+    echo "promotion refusée d'emblée sans journal inscriptible (attendu)"
+  else
+    echo "ÉCHEC : journal non inscriptible mal signalé : $sortie_p1"; INDISPO=1
+  fi
   echo "--- PostgreSQL de A ARRÊTÉ (perte de A simulée)"
   T0="$(date +%s.%N)"
   $C stop postgres >/dev/null 2>&1

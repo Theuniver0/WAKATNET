@@ -19,14 +19,33 @@ PAIR="${WAKATNET_PG_PAIR:-10.213.255.2}"
 SLOT="${WAKATNET_SLOT:-noeud_a}"
 JOURNAL="${WAKATNET_JOURNAL_NOEUD:-/var/log/wakatnet/noeud.log}"
 
+# Revue du 21/12 (I6) : sous Debian, pg_ctl et pg_rewind ne sont que dans /usr/lib/postgresql/16/bin, absent du
+# secure_path de sudo. Introuvables, ils rendaient 127 : la garde « PostgreSQL tourne » passait toujours et le
+# rewind n'était jamais tenté.
+PGBIN="${WAKATNET_PGBIN:-/usr/lib/postgresql/16/bin}"
+[ -d "$PGBIN" ] && PATH="$PGBIN:$PATH"
+for outil in pg_ctl pg_rewind pg_basebackup pg_receivewal psql; do
+  command -v "$outil" >/dev/null || { echo "REFUS : $outil introuvable (PGBIN=$PGBIN) : rien n'a été fait." >&2; exit 1; }
+done
+
 journal() {
   mkdir -p "$(dirname "$JOURNAL")"
   printf '%s retour-en-replique %s\n' "$(date -u +%Y-%m-%dT%H:%M:%SZ)" "$*" >> "$JOURNAL"
   if command -v logger >/dev/null; then logger -t wakatnet-retour -- "$*" || true; fi
 }
+# Revue du 15/11 (P1) : journal inscriptible vérifié avant toute action.
+if ! { mkdir -p "$(dirname "$JOURNAL")" && touch "$JOURNAL"; } 2>/dev/null; then
+  echo "REFUS : journal du nœud $JOURNAL non inscriptible pour $(id -un) : rien n'a été fait." >&2
+  exit 1
+fi
 
-if pg_ctl -D "$PGDATA" status >/dev/null 2>&1; then
-  echo "REFUS : PostgreSQL tourne sur ce nœud ; arrêtez-le d'abord (systemctl stop postgresql)." >&2
+# pg_ctl status : 0 = tourne, 3 = arrêté, 4 = répertoire absent ou illisible. Tout autre code (dont 127) : refus.
+set +e
+pg_ctl -D "$PGDATA" status >/dev/null 2>&1
+etat_local=$?
+set -e
+if [ "$etat_local" != 3 ] && [ "$etat_local" != 4 ]; then
+  echo "REFUS : PostgreSQL tourne sur ce nœud, ou son état est illisible (pg_ctl status : $etat_local) ; arrêtez-le d'abord (systemctl stop postgresql)." >&2
   exit 1
 fi
 primaire_b="$(psql -X -q -tA -h "$PAIR" -U wk_rewind -d wakatnet -c 'SELECT NOT pg_is_in_recovery()')"
