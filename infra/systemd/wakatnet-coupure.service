@@ -16,7 +16,7 @@ EnvironmentFile=/etc/wakatnet/coa.env
 RuntimeDirectory=wakatnet-coupure
 RuntimeDirectoryMode=0700
 Environment=TMPDIR=/run/wakatnet-coupure
-ExecStart=/usr/bin/node /opt/wakatnet/coupure/coupure.ts
+ExecStart=/usr/bin/node /opt/wakatnet/infra/coupure/coupure.ts
 NoNewPrivileges=yes
 ProtectSystem=strict
 ProtectHome=yes
