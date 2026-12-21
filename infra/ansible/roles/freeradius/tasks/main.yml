@@ -110,6 +110,10 @@
     mode: "0644"
     content: |
       # WAKATNET (Ansible) : environnement du nœud, secrets, garde de démarrage (verifier-env.sh).
+      # FreeRADIUS écoute sur l'adresse de wg0 (WAKATNET_RADIUS_LISTEN) : wg0 doit exister avant lui (revue B2).
+      [Unit]
+      Wants=wg-quick@wg0.service
+      After=wg-quick@wg0.service
       [Service]
       EnvironmentFile=/etc/wakatnet/freeradius.env
       EnvironmentFile=/etc/wakatnet/freeradius.secrets

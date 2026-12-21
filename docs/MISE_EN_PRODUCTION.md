@@ -183,7 +183,7 @@ Le pare-feu public programme son retour arrière avant d'être appliqué : une e
 journalctl -t wakatnet-parefeu
 ```
 
-Ordre quand une mise à jour touche le schéma : **migrations, puis API, puis `wg-agent`**. Ansible enchaîne les deux premières (l'API redémarre après les migrations) ; le binaire de `wg-agent` se remplace ensuite, à la main. Un `wg-agent` plus récent que le schéma ne fait que journaliser une erreur à chaque tour ; plus ancien, il ne note pas l'IP des routeurs (alerte `ip_routeurs`), et les hotspots retombent sur la garde de la migration 0031.
+Ordre quand une mise à jour touche le schéma : **migrations, puis API, puis `wg-agent`**. Ansible enchaîne les deux premières (l'API redémarre après les migrations) ; le binaire de `wg-agent` est compilé sur le poste de contrôle et remplacé par le même passage, à la fin du rôle `noeud_wakatnet` (revue du 21/12/2026, B2 : auparavant, rien ne l'installait). Un `wg-agent` plus récent que le schéma ne fait que journaliser une erreur à chaque tour ; plus ancien, il ne note pas l'IP des routeurs (alerte `ip_routeurs`), et les hotspots retombent sur la garde de la migration 0031.
 
 ## 5. Retour arrière d'une mise à jour
 

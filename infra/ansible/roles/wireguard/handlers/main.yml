@@ -3,6 +3,18 @@
     name: wg-quick@wk-noeuds
     state: restarted
 
+# Redémarrer wg0 retire les pairs posés par l'agent (le fichier n'en a aucun) : les routeurs décrochent jusqu'au
+# tour suivant de l'agent. On le redémarre donc aussitôt, il réaligne au démarrage. try-restart : sans effet au
+# premier passage, quand l'unité n'est pas encore installée (rôle noeud_wakatnet, plus loin).
+- name: Redémarrer wg0
+  ansible.builtin.systemd_service:
+    name: wg-quick@wg0
+    state: restarted
+
+- name: Réaligner les pairs de wg0
+  ansible.builtin.command: systemctl try-restart wakatnet-wg-agent.service  # noqa: command-instead-of-module (try-restart absent du module)
+  changed_when: true
+
 # Seulement les tables de WAKATNET (chaque fichier détruit et recrée sa table dans une transaction) :
 # recharger /etc/nftables.conf entier (« flush ruleset ») effacerait les règles de Docker.
 - name: Recharger nftables
