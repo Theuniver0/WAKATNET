@@ -106,8 +106,10 @@ export class ServicePaiement {
       // jeton : sans lui, verify() ne pourrait jamais lire le paiement ; il est noté avant que le client ne reçoive la page.
       const s = await this.transition(r.reference!, "PENDING", res.referenceFournisseur || null, null, null, "charge");
       // Migration 0060 : la base refuse PENDING à un paiement MoneyFusion créé il y a plus de 90 s (resté CREATED, sans
-      // jeton). Sa page n'est alors JAMAIS remise : le compte marchand a pu être remplacé entre-temps (0054).
-      if (s === "CREATED") {
+      // jeton) ; un paiement déjà expiré (ou autre) ne passe pas non plus. Hors PENDING, la page n'est JAMAIS remise :
+      // sans jeton noté, ce paiement ne pourrait pas être vérifié, et le compte marchand a pu être remplacé (0054).
+      // Relecture d'argent du 22/12 : le test « === CREATED » laissait passer un paiement déjà EXPIRED.
+      if (s !== "PENDING") {
         return { statut: "cree", reference: r.reference!, statutPaiement: s,
                  message: "le service de paiement a répondu trop tard ; réessayez dans quelques minutes" };
       }
