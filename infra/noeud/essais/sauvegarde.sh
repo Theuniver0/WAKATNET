@@ -73,7 +73,14 @@ su postgres -c "createdb wakatnet"
 SH
 
 etape "Migrations de production et jeu de données de charge"
-pg env PGDATABASE=wakatnet PGUSER=postgres bash /depot/infra/sql/migrer.sh 2>&1 | grep -E "à jour|ERREUR|fumée" || true
+# Revue du 21/12/2026 (mineur) : « | grep … || true » masquait un échec de migrer.sh, et le banc échouait plus loin,
+# de façon trompeuse. Sortie gardée dans un fichier, code de sortie vérifié, extrait affiché.
+MIGR="$(mktemp)"
+if ! pg env PGDATABASE=wakatnet PGUSER=postgres bash /depot/infra/sql/migrer.sh >"$MIGR" 2>&1; then
+  tail -n 30 "$MIGR" >&2; rm -f "$MIGR"; echo "ÉCHEC : migrer.sh en échec"; exit 1
+fi
+grep -E "à jour|ERREUR|fumée" "$MIGR" || true
+rm -f "$MIGR"
 SECRET_R1="$(head -c 18 /dev/urandom | od -An -tx1 | tr -d ' \n')"
 T0="$(date +%s.%N)"
 pg env WAKATNET_SECRET_R1="$SECRET_R1" psql -X -q -d wakatnet -v routeurs=50 -v tickets=100000 -v sessions=1000 -v jours=90 \
