@@ -1,0 +1,83 @@
+# Revue du 21/12/2026 (mineur) : unarchive et with_fileglob ne retirent jamais un fichier supprimé du dépôt. Scripts,
+# migrations et unités périmés restaient sur le nœud, et une minuterie retirée du dépôt restait activée.
+# Fichiers : chaque archive laisse sur le nœud la liste de ce qu'elle a livré ({{ wakatnet_racine }}/.livre-NOM) ; un
+# fichier de l'ancienne liste absent de la nouvelle est effacé. Premier passage (pas de liste) : rien n'est effacé.
+# Unités : un /etc/systemd/system/wakatnet-* absent de infra/systemd/ est arrêté, désactivé et retiré.
+# Inclus par main.yml après les archives ; noeud_wakatnet_tmp.path et noeud_wakatnet_archives (noms) sont posés.
+- name: Listes des fichiers livrés (poste de contrôle)
+  delegate_to: localhost
+  become: false
+  ansible.builtin.command:
+    argv: [tar, -tf, "{{ noeud_wakatnet_tmp.path }}/{{ item }}.tar"]
+  loop: "{{ noeud_wakatnet_archives }}"
+  register: noeud_wakatnet_listes
+  changed_when: false
+
+- name: Listes livrées au passage précédent
+  ansible.builtin.slurp:
+    src: "{{ wakatnet_racine }}/.livre-{{ item }}"
+  loop: "{{ noeud_wakatnet_archives }}"
+  register: noeud_wakatnet_anciennes
+  failed_when: false
+
+# Chemins relatifs sans « .. » seulement : une liste altérée ne peut rien effacer hors de wakatnet_racine.
+- name: Fichiers retirés du dépôt depuis le passage précédent
+  ansible.builtin.set_fact:
+    noeud_wakatnet_perimes: >-
+      {%- set r = [] -%}
+      {%- for nouv in noeud_wakatnet_listes.results -%}
+        {%- set anc = noeud_wakatnet_anciennes.results[loop.index0] -%}
+        {%- if anc.content is defined -%}
+          {%- for f in (anc.content | b64decode).splitlines() | difference(nouv.stdout_lines) -%}
+            {%- if f and not f.startswith('/') and '..' not in f.split('/') and not f.endswith('/') -%}
+              {%- set _ = r.append(f) -%}
+            {%- endif -%}
+          {%- endfor -%}
+        {%- endif -%}
+      {%- endfor -%}
+      {{ r }}
+
+- name: Effacer les fichiers retirés du dépôt
+  ansible.builtin.file:
+    path: "{{ wakatnet_racine }}/{{ item }}"
+    state: absent
+  loop: "{{ noeud_wakatnet_perimes }}"
+
+- name: Noter les fichiers livrés
+  ansible.builtin.copy:
+    content: "{{ item.stdout_lines | join('\n') }}\n"
+    dest: "{{ wakatnet_racine }}/.livre-{{ item.item }}"
+    owner: root
+    group: root
+    mode: "0644"
+  loop: "{{ noeud_wakatnet_listes.results }}"
+  loop_control:
+    label: "{{ item.item }}"
+
+- name: Unités WAKATNET installées
+  ansible.builtin.find:
+    paths: "{{ noeud_wakatnet_dossier_unites | default('/etc/systemd/system') }}"
+    patterns: "wakatnet-*"
+    file_type: file
+  register: noeud_wakatnet_unites
+
+- name: Unités retirées du dépôt
+  ansible.builtin.set_fact:
+    noeud_wakatnet_unites_perimees: >-
+      {{ noeud_wakatnet_unites.files | map(attribute='path') | map('basename')
+         | difference(query('ansible.builtin.fileglob', wakatnet_depot ~ '/infra/systemd/wakatnet-*') | map('basename')) }}
+
+- name: Arrêter et désactiver les unités retirées du dépôt
+  ansible.builtin.systemd_service:
+    name: "{{ item }}"
+    state: stopped
+    enabled: false
+  loop: "{{ noeud_wakatnet_unites_perimees }}"
+  failed_when: false
+
+- name: Retirer les unités retirées du dépôt
+  ansible.builtin.file:
+    path: "{{ noeud_wakatnet_dossier_unites | default('/etc/systemd/system') }}/{{ item }}"
+    state: absent
+  loop: "{{ noeud_wakatnet_unites_perimees }}"
+  notify: Recharger systemd
