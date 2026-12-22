@@ -171,8 +171,12 @@ test("bout en bout : portail → page MoneyFusion → retour ; webhook seul sans
     assert.equal(await evenements(), avant, "aucun corps conservé pour ces deux webhooks");
 
     pf.statut = "paid";
-    const vrai = await app.inject({ method: "POST", url: chemin, headers: { "content-type": "application/json" }, payload: faux.webhook(t) });
-    assert.equal(vrai.json().statut, "SUCCEEDED", vrai.body);
+    // Revue du 21/12 (N8) : le même événement (`payin.session.completed:jeton`) rejoué n'appelle plus MoneyFusion ; le
+    // rapprochement périodique (ici appelé comme le fait tour()) reste le filet et confirme le paiement.
+    const double = await app.inject({ method: "POST", url: chemin, headers: { "content-type": "application/json" }, payload: faux.webhook(t) });
+    assert.equal(double.statusCode, 200, double.body);
+    assert.deepEqual(double.json(), { ok: true, statut: "PENDING", deja_recu: true });
+    assert.equal(await app.paiement!.rapprocher(ref, BigInt(p.tenant), undefined, "rapprochement"), "SUCCEEDED");
     const [paye] = await sql<{ statut: string; voucher: boolean; montant: string }>(URL_ADMIN,
       "SELECT statut, voucher_id IS NOT NULL AS voucher, montant::text FROM app.payment WHERE reference = $1", [ref]);
     assert.deepEqual(paye, { statut: "SUCCEEDED", voucher: true, montant: "200" });

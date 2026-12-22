@@ -184,10 +184,17 @@ export class ServicePaiement {
         SELECT app.paiement_reference_fournisseur_lire(${evt.reference}, ${compte.tenant_id}) AS r`;
       if (n?.r && n.r !== evt.referenceFournisseur) return { code: 401, corps: { erreur: "événement incohérent" } };
     }
-    await this.base.$queryRaw`SELECT app.paiement_evenement(${fournisseurId}, ${evt.idEvenement}, ${compte.tenant_id},
-                                                            ${evt.reference}, ${corps})`;
-    // État final : aucun appel au fournisseur (relecture n° 8 de l'ADR 0022 : un webhook rejoué ne fait plus appeler le
-    // fournisseur avec les clés du marchand). FAILED et EXPIRED restent vérifiés : un succès tardif délivre le ticket.
+    // Vrai si l'événement est nouveau, faux s'il était déjà enregistré (même clé tenant, fournisseur, id_evenement : 0019).
+    const [{ nouveau }] = await this.base.$queryRaw<{ nouveau: boolean }[]>`
+      SELECT app.paiement_evenement(${fournisseurId}, ${evt.idEvenement}, ${compte.tenant_id}, ${evt.reference}, ${corps}) AS nouveau`;
+    // Événement déjà reçu (revue du 21/12, N8) : aucun appel au fournisseur, quel que soit le statut. Sinon chaque POST d'un
+    // double (non signé chez MoneyFusion, ADR 0024) relancerait verify() avec les clés du marchand. Rien n'est perdu : le
+    // premier exemplaire a déclenché verify(), et s'il a échoué, le rapprochement périodique (paiements_a_verifier,
+    // CREATED, PENDING, EXPIRED, FAILED, 24 h) reprend le paiement ; un changement d'état chez le fournisseur arrive sous
+    // un autre identifiant (MoneyFusion : `event:tokenPay`).
+    if (!nouveau) return { code: 200, corps: { ok: true, statut: p.statut, deja_recu: true } };
+    // Événement nouveau sur un état final : aucun appel au fournisseur (relecture n° 8 de l'ADR 0022). FAILED et EXPIRED
+    // restent vérifiés : un succès tardif délivre le ticket.
     if (["SUCCEEDED", "MISMATCH", "REFUNDED"].includes(p.statut)) return { code: 200, corps: { ok: true, statut: p.statut } };
     try {
       const statut = await this.rapprocher(evt.reference, compte.tenant_id, f, "webhook");
