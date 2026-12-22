@@ -300,6 +300,28 @@ test("migration 0060 (relecture d'argent de 0054) : un paiement MoneyFusion ne p
   });
 });
 
+test("migration 0060, relecture d'argent du 22/12 : charge() rendu trop tard sur un paiement déjà EXPIRED : jamais d'URL remise", async () => {
+  // charge() du mock : expire le paiement en base avant de répondre (réponse plus lente que l'expiration à 3 min), et
+  // rend une URL de paiement, comme MoneyFusion. L'API ne doit pas la remettre : le jeton n'a pas été noté.
+  const e = mock.method(MockProvider.prototype, "charge", async (d: { reference: string }) => {
+    await sql(URL_ADMIN, "UPDATE app.payment SET statut = 'EXPIRED' WHERE reference = $1", [d.reference]);
+    return { referenceFournisseur: "jeton-tardif", statut: "PENDING", urlPaiement: "https://paiement.invalid/page" };
+  });
+  try {
+    await avecApp(async (app) => {
+      const v = await vendeur(app, "compte 0060 expiré");
+      const r = await creer(app, v, "07");
+      if (r.statut !== "cree") assert.fail(r.statut);
+      assert.equal(r.statutPaiement, "EXPIRED");
+      assert.equal("urlPaiement" in r, false, "aucune URL pour un paiement qui n'est pas PENDING");
+      const [p] = await sql<{ rf: string | null }>(URL_ADMIN, "SELECT reference_fournisseur AS rf FROM app.payment WHERE reference = $1", [r.reference]);
+      assert.equal(p.rf, null, "jeton non noté");
+    });
+  } finally {
+    e.mock.restore();
+  }
+});
+
 test("audit du 13/11/2026 (migration 0037) : changement de compte marchand et création de paiement sérialisés par la ligne du compte", async () => {
   await avecApp(async (app) => {
     const { URL_API } = await import("./aide.ts");

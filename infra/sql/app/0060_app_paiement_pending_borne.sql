@@ -6,7 +6,7 @@
 -- garantie qu'en pratique : une transition CREATED → PENDING qui attendrait plus de 2 min le verrou de la ligne
 -- pouvait encore noter le jeton et remettre l'URL au client, après un remplacement du compte marchand.
 -- Correctif : la base refuse elle-même ce passage au-delà de 90 s (le paiement reste CREATED et expire comme les
--- autres) ; l'API ne remet l'URL que si la transition a bien rendu PENDING.
+-- autres) ; l'API ne remet l'URL que si la transition a bien rendu PENDING (tout autre statut, EXPIRED compris : pas d'URL).
 -- Fonction reprise de 0022, même signature, mêmes droits (CREATE OR REPLACE les garde).
 SET ROLE wakatnet_owner;
 
@@ -32,14 +32,15 @@ BEGIN
   IF v_p.statut = p_vers OR v_p.statut IN ('SUCCEEDED', 'REFUNDED', 'MISMATCH') THEN
     RETURN v_p.statut;                               -- idempotence ; états finaux intouchables ici
   END IF;
-  IF p_vers = 'PENDING' AND v_p.statut <> 'CREATED' THEN RETURN v_p.statut; END IF;
   -- 0060 : MoneyFusion, page remise trop tard. Au-delà de 90 s après sa création, un paiement sans jeton reste CREATED,
   -- sans jeton ni URL remise au client : 0054 ne le compte plus comme ouvert après 2 min (remplacement du compte
   -- permis), il ne doit donc plus pouvoir être payé. Horloge réelle (clock_timestamp) : now() daterait le début de la
   -- transaction, avant une éventuelle attente du verrou ci-dessus. 30 s de marge sous les 2 min de 0054.
-  IF p_vers = 'PENDING' AND v_p.fournisseur = 'moneyfusion' AND v_p.cree_le < clock_timestamp() - interval '90 seconds' THEN
+  IF p_vers = 'PENDING' AND v_p.fournisseur = 'moneyfusion' AND v_p.reference_fournisseur IS NULL
+     AND v_p.cree_le < clock_timestamp() - interval '90 seconds' THEN
     RETURN v_p.statut;
   END IF;
+  IF p_vers = 'PENDING' AND v_p.statut <> 'CREATED' THEN RETURN v_p.statut; END IF;
   IF p_vers = 'FAILED' AND v_p.statut NOT IN ('CREATED', 'PENDING') THEN RETURN v_p.statut; END IF;
   IF p_vers = 'EXPIRED' AND v_p.statut NOT IN ('CREATED', 'PENDING') THEN RETURN v_p.statut; END IF;
 

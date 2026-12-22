@@ -34,6 +34,8 @@ DECLARE
   v_n integer := 0;
   v_f bigint;
 BEGIN
+  -- Un tour à la fois : deux appels concurrents prélèveraient chacun un des deux jumeaux (relecture d'argent du 22/12).
+  PERFORM pg_advisory_xact_lock(hashtext('frais_papier_prelever'));
   FOR r IN
     SELECT v.id, v.tenant_id, v.f_prix_xof, t.offline_fee_bps, t.offline_fee_min
       FROM app.voucher v JOIN app.tenant t ON t.id = v.tenant_id
@@ -89,7 +91,12 @@ BEGIN
                                  AND a.action IN ('reemission_conflit', 'reemission_double'))
             FOR UPDATE OF nv LOOP
     IF NOT r.nouveau_a_servi THEN
-      UPDATE app.voucher SET expires_at = now() WHERE id = r.nouveau AND activated_at IS NULL;
+      -- Revérifié dans l'UPDATE (instantané neuf) : authorize lit sans verrou, un Accept a pu s'écrire depuis le curseur.
+      UPDATE app.voucher SET expires_at = now()
+       WHERE id = r.nouveau AND activated_at IS NULL
+         AND NOT EXISTS (SELECT 1 FROM radius.activation a WHERE a.voucher_id = r.nouveau)
+         AND NOT EXISTS (SELECT 1 FROM radius.auth_log l WHERE l.voucher_id = r.nouveau AND l.resultat = 'Accept');
+      IF NOT FOUND THEN CONTINUE; END IF;              -- a servi entre-temps : le tour suivant donne l'alerte « double »
       INSERT INTO app.audit_log (tenant_id, acteur, action, objet, details)
       VALUES (r.tenant_id, 'plateforme', 'reemission_conflit', 'ticket:' || r.ancien,
               jsonb_build_object('remplacant_expire', r.nouveau));
