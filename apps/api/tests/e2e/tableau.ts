@@ -402,6 +402,22 @@ try {
   await rangee.getByLabel("Référence du reçu").fill(`recu-${randomBytes(3).toString("hex")}`);
   await rangee.getByRole("button", { name: "Recharger" }).click();
   await ps.getByRole("row", { name: /parcours cinq.*14 980 F/ }).first().waitFor();
+  // Revue du 21/12 : « Suspendre » demande une confirmation (comme la révocation d'un routeur) ; « Annuler » ne change rien.
+  const suspendu = async () => (await sql<{ s: boolean }>(URL_ADMIN, "SELECT suspendu AS s FROM app.tenant WHERE id = $1", [v.tenant]))[0].s;
+  const rangeeP5 = ps.getByRole("row", { name: /parcours cinq/ }).first();
+  await rangeeP5.getByRole("button", { name: "Suspendre" }).click();
+  await rangeeP5.getByRole("button", { name: "Confirmer la suspension" }).waitFor();
+  await auditer(ps, "Suspendre un propriétaire (confirmation)");
+  assert.equal(await suspendu(), false, "aucune suspension sans confirmation");
+  await rangeeP5.getByRole("button", { name: "Annuler" }).click();
+  assert.equal(await suspendu(), false);
+  await rangeeP5.getByRole("button", { name: "Suspendre" }).click();
+  await rangeeP5.getByRole("button", { name: "Confirmer la suspension" }).click();
+  await rangeeP5.getByRole("button", { name: "Réactiver" }).waitFor();
+  assert.equal(await suspendu(), true, "suspendu après confirmation");
+  await rangeeP5.getByRole("button", { name: "Réactiver" }).click();
+  await rangeeP5.getByRole("button", { name: "Suspendre" }).waitFor();
+  assert.equal(await suspendu(), false, "réactivé");
   await ctxS.close();
   console.log("ok : parcours 5 — synthèse et recherche du propriétaire, CSV et PDF ; super-admin : TOTP, commission, rechargement");
 

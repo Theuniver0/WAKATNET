@@ -33,8 +33,11 @@ function Ligne({ p, apres }: { p: Proprietaire; apres: () => void }) {
     setMontant(""); setReference(""); apres();
     return "Crédits rechargés.";
   });
+  // Revue du 21/12 : la suspension se confirme, comme la révocation d'un routeur (Sites.tsx) ; la réactivation non.
+  const [confirme, setConfirme] = useState(false);
   const suspendre = () => void lancer(async () => {
     await modifier(`/admin/v1/proprietaires/${p.id}`, { suspendu: !p.suspendu });
+    setConfirme(false);
     apres();
     return p.suspendu ? "Propriétaire réactivé." : "Propriétaire suspendu.";
   });
@@ -52,9 +55,17 @@ function Ligne({ p, apres }: { p: Proprietaire; apres: () => void }) {
           <Champ libelle="Montant à recharger (F)" type="number" min={1} valeur={montant} onChange={setMontant} inputMode="numeric" />
           <Champ libelle="Référence du reçu" valeur={reference} onChange={setReference} />
           <button type="button" onClick={recharger} disabled={occupe}>Recharger</button>
-          <button type="button" className={p.suspendu ? "secondaire" : "danger"} onClick={suspendre} disabled={occupe}>
-            {p.suspendu ? "Réactiver" : "Suspendre"}</button>
+          {p.suspendu
+            ? <button type="button" className="secondaire" onClick={suspendre} disabled={occupe}>Réactiver</button>
+            : !confirme ? <button type="button" className="danger" onClick={() => setConfirme(true)} disabled={occupe}>Suspendre</button> : null}
         </div>
+        {!p.suspendu && confirme ? (
+          <div className="ligne">
+            <span>Ses accès et ceux de son équipe sont aussitôt coupés, et ses ventes en ligne refusées.</span>
+            <button type="button" className="danger" onClick={suspendre} disabled={occupe}>Confirmer la suspension</button>
+            <button type="button" className="secondaire" onClick={() => setConfirme(false)}>Annuler</button>
+          </div>
+        ) : null}
         <div className="grille-ligne">
           <Champ libelle="Quota de routeurs" type="number" min={0} max={10000} valeur={quota} onChange={setQuota} inputMode="numeric" />
           <button type="button" className="secondaire" onClick={regler} disabled={occupe}>Enregistrer le quota</button>
