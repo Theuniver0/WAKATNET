@@ -290,3 +290,45 @@ test("étape 3, entretien (SPEC §6.2, ADR 0023) : planificateur posé à l'éta
     assert.equal((await app.inject({ method: "POST", url: `/v1/routers/${rt.id}/entretien`, headers: entetes(A.tenant) })).statusCode, 404, "révoqué : pas de rotation");
   });
 });
+
+test("revue du 21/12 (N3) : un échec des étapes non bloquantes ou de l'entretien journalise un résumé, jamais le texte de l'erreur", async () => {
+  let journal = "";
+  const flux = new Writable({ write(morceau, _enc, suite) { journal += morceau.toString(); suite(); } });
+  const base = ouvrirBase(config().urlBase);
+  // Erreurs simulées au texte reconnaissable, comme le message de PostgreSQL et son DETAIL (« Failing row contains (…) »).
+  const fuite = () => new Error('violates check constraint "x"\nDETAIL: Failing row contains (fuite@exemple.bf)');
+  const sqlDe = (args: unknown[]) => (Array.isArray(args[0]) ? (args[0] as string[]).join("?") : "");
+  const piegee = new Proxy(base, {
+    get(cible, nom) {
+      const v = Reflect.get(cible, nom, cible);
+      if (nom === "$executeRaw") {
+        return (...a: unknown[]) => (/site_hotes_depuis_inventaire/.test(sqlDe(a)) ? Promise.reject(fuite()) : (v as (...x: unknown[]) => unknown).apply(cible, a));
+      }
+      if (nom === "$queryRaw") {
+        return (...a: unknown[]) => {
+          const q = sqlDe(a);
+          if (/entretien_jeton_poser/.test(q)) return Promise.reject(fuite());
+          // Ligne d'entretien de forme invalide : entretien() lève une ValeurInterdite qui cite la valeur.
+          if (/entretien_lire/.test(q)) return Promise.resolve([{ router_id: 1n, overlay_ip: "fuite@exemple.bf", coa_port: 3799, listen_port: 13231 }]);
+          return (v as (...x: unknown[]) => unknown).apply(cible, a);
+        };
+      }
+      return typeof v === "function" ? v.bind(cible) : v;
+    },
+  });
+  const app = construire(config(), piegee, { flux });
+  try {
+    const jeton = await nouveauJeton(app);
+    const r = await poster(app, jeton, inscription());
+    assert.equal(r.statusCode, 200, "étapes non bloquantes : le routeur est enrôlé quand même");
+    assert.equal((await app.inject({ url: `/entretien/${"a".repeat(43)}` })).statusCode, 503);
+    assert.match(journal, /hôtes du hotspot non relevés/);
+    assert.match(journal, /jeton d'entretien non posé/);
+    assert.match(journal, /entretien : script impossible à produire/);
+    assert.match(journal, /"type":"ValeurInterdite"/);
+    assert.doesNotMatch(journal, /fuite@exemple\.bf|Failing row|DETAIL|"stack"/);
+  } finally {
+    await app.close();
+    await base.$disconnect();
+  }
+});
