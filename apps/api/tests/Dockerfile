@@ -1,7 +1,7 @@
 # WAKATNET — conteneur de test de l'API (ticket 02 de la phase 2). Contexte de construction :
 # la racine du dépôt (lockfile npm de l'espace de travail). Node 22 officiel, même empreinte
 # que radius/tests/Dockerfile.testeur (le paquet Ubuntu ne retire pas les types TypeScript).
-FROM node:22.23.0-bookworm-slim@sha256:d9f850096136edbc402debdd8729579a288aac64574ada0ff4db26b6ae58b0b2
+FROM node:22.23.4-bookworm-slim@sha256:5ec23b7c622b00547753bc6ffd78085dd868a68aeb41c8e0a1418f033e13d96d
 WORKDIR /depot
 COPY package.json package-lock.json ./
 COPY apps/api/package.json apps/api/package.json
