@@ -21,6 +21,8 @@ freeradius_version_min: "3.2.10"
 
 wk_noeuds_port: 51821
 
-node_version: "22.23.0"
-# SHASUMS256.txt de nodejs.org, relevé le 12/11/2026.
-node_sha256: "14d7de44f235534799f8b171a4050d9a6a4bc99c87e053a25d3d54afa580aa20"
+# Même version que la CI (setup-node) et les images de test (revue du 21/12/2026 : 22.23.4 éprouvée, 22.23.0 installée).
+node_version: "22.23.4"
+# SHASUMS256.txt de nodejs.org, relevé le 22/12/2026 ; signature vérifiée (clé 5BE8A3F6…B168D356 d'Antoine du Hamel,
+# listée parmi les clés de publication dans le README de Node v22.23.4).
+node_sha256: "1805bcd35e6815559bd2eb97db438d3fdb0eb3a5e6a977b7c1badca76337e9ce"
