@@ -11,6 +11,7 @@ import { enTantQue } from "./base.ts";
 import type { Config } from "./config.ts";
 import { commande, desinstallation, entretien, etape1, etape2, planificateur, type Hotspot, type Inventaire } from "./routeros.ts";
 import { estIdentifiant } from "./identifiant.ts";
+import { resumeErreur } from "./app.ts";
 
 export const DUREE_JETON_MIN = 30;
 const JETON = /^[A-Za-z0-9_-]{43}$/;
@@ -240,7 +241,7 @@ export function routesRouteur(app: FastifyInstance, config: Config, base: Base):
     try {
       await base.$executeRaw`SELECT app.site_hotes_depuis_inventaire(${ligne.router_id!})`;
     } catch (e) {
-      req.log.warn({ err: e, routeur: ligne.router_id!.toString() }, "hôtes du hotspot non relevés");
+      req.log.warn({ erreur: resumeErreur(e), routeur: ligne.router_id!.toString() }, "hôtes du hotspot non relevés");
     }
     // Étape 3 (ADR 0023) : jeton d'entretien propre au routeur, posé une fois ; son empreinte seule est gardée. Jamais
     // bloquant : sans lui, le routeur est enrôlé sans script planifié (réenrôlement pour l'obtenir).
@@ -250,7 +251,7 @@ export function routesRouteur(app: FastifyInstance, config: Config, base: Base):
       const [{ ok }] = await base.$queryRaw<{ ok: boolean }[]>`SELECT app.entretien_jeton_poser(${ligne.router_id!}, ${empreinte(j)}) AS ok`;
       if (ok) urlEntretien = `${config.urlPublique}/entretien/${j}`;
     } catch (e) {
-      req.log.warn({ err: e, routeur: ligne.router_id!.toString() }, "jeton d'entretien non posé");
+      req.log.warn({ erreur: resumeErreur(e), routeur: ligne.router_id!.toString() }, "jeton d'entretien non posé");
     }
     return rep.type("text/plain; charset=utf-8").send(etape2({
       overlayIp: ligne.overlay_ip!, secret: ligne.secret!, noeuds: config.noeuds, inventaire: inscription.inventaire,
@@ -275,7 +276,7 @@ export function routesRouteur(app: FastifyInstance, config: Config, base: Base):
     } catch (e) {
       // Ex. configuration trop longue pour `output=user` : tous les routeurs échoueraient en silence (simple avertissement
       // de leur côté, configuration inchangée). On le rend visible ici (relecture du 14/11/2026).
-      req.log.error({ err: e, routeur: String(r.router_id) }, "entretien : script impossible à produire");
+      req.log.error({ erreur: resumeErreur(e), routeur: String(r.router_id) }, "entretien : script impossible à produire");
       return rep.code(503).send({ erreur: "entretien indisponible" });
     }
     return rep.type("text/plain; charset=utf-8").header("cache-control", "no-store").send(script);
