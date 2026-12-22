@@ -163,3 +163,12 @@ def test_jamais_tentee_passe_devant_une_session_deja_tentee():
     with en_tant_que_coa() as c:
         ordre = [r[0] for r in c.execute("SELECT session_id FROM radius.sessions_to_cut(1000)").fetchall()]
     assert ordre.index(nouvelle) < ordre.index(deja)
+
+
+@pytest.mark.parametrize("cle", ["coupure_tentatives_max", "acct_interim_interval_s"])
+@pytest.mark.parametrize("valeur", ["cinq", "2.5", "0", "-1", "", "1234567"])
+def test_parametre_entier_refuse_une_valeur_qui_casserait_la_coupure_ou_authorize(cle, valeur):
+    """Revue du 21/12/2026 (migration 0056) : une valeur non entière arrêtait mark_cut, ou authorize."""
+    with admin() as c:
+        with pytest.raises(psycopg.errors.CheckViolation):
+            c.execute("UPDATE radius.parametre SET valeur = %s WHERE cle = %s", (valeur, cle))
