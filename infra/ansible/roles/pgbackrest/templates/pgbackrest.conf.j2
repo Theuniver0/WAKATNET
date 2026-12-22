@@ -13,6 +13,10 @@ start-fast=y
 process-max=1
 log-level-console=warn
 log-level-file=info
+# Revue du 21/12/2026 (mineur) : verrous hors de /tmp. wakatnet-sauvegarde tourne avec PrivateTmp=yes : avec le
+# défaut (/tmp/pgbackrest), son verrou et le fichier d'arrêt (pgbackrest stop) étaient dans un /tmp privé, invisibles
+# d'un pgbackrest lancé à la main et de l'archivage de PostgreSQL.
+lock-path=/var/spool/pgbackrest/lock
 
 [wakatnet]
 pg1-path={{ postgresql_data_dir }}

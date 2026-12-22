@@ -89,6 +89,13 @@ pg pgbackrest --stanza=wakatnet check
 T0="$(date +%s.%N)"
 pg pgbackrest --stanza=wakatnet backup --type=full
 echo "chronométré : sauvegarde complète en $(awk -v a="$T0" -v b="$(date +%s.%N)" 'BEGIN { printf "%.1f", b - a }') s"
+# Verrous hors de /tmp (revue du 21/12/2026 : PrivateTmp de l'unité les cachait) : le fichier d'arrêt posé ici
+# doit arrêter une sauvegarde lancée ailleurs, puis être levé.
+dans test -d /var/spool/pgbackrest/lock || { echo "ÉCHEC : verrous de pgBackRest hors de /var/spool/pgbackrest/lock"; exit 1; }
+pg pgbackrest --stanza=wakatnet stop
+if pg pgbackrest --stanza=wakatnet backup --type=diff >/dev/null 2>&1; then echo "ÉCHEC : sauvegarde passée malgré pgbackrest stop"; exit 1; fi
+pg pgbackrest --stanza=wakatnet start
+echo "verrous dans /var/spool/pgbackrest/lock : pgbackrest stop arrête bien une sauvegarde"
 
 etape "sauvegarder.sh (différentielle) : état écrit pour la supervision"
 pg psql -X -q -d wakatnet -c "SELECT app.credits_recharger((SELECT min(id) FROM app.tenant), 777, 'apres-complete')" >/dev/null
