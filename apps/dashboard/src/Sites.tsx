@@ -1,32 +1,61 @@
-import { useState, type FormEvent } from "react";
+import { useRef, useState, type FormEvent } from "react";
 import { envoyer, lire, type Moi, type Routeur, type Site } from "./api.ts";
 import { dateHeure } from "./format.ts";
 import { Alerte, Champ, Ecran, Info, useAction, useCharge } from "./ui.tsx";
 
 type Commande = { commande: string; expire_le: string };
 
+/** Revue du 21/12 : chaque commande obtenue compte dans le quota de routeurs tant qu'elle n'a pas expiré (30 min,
+ *  migration 0033). Celle d'un site est gardée en mémoire de l'onglet (jamais dans le stockage du navigateur : elle
+ *  porte un jeton à usage unique) et réaffichée tant qu'elle est valable, au lieu d'en créer une nouvelle. */
+const commandes = new Map<string, Commande>();
+const valable = (c: Commande | undefined): c is Commande => c !== undefined && new Date(c.expire_le).getTime() > Date.now();
+
 function SiteLigne({ site }: { site: Site }) {
-  const [cmd, setCmd] = useState<Commande | null>(null);
+  const [cmd, setCmd] = useState<Commande | null>(() => {
+    const c = commandes.get(site.id);
+    return valable(c) ? c : null;
+  });
+  const enCours = useRef(false);
   const { erreur, info, lancer, occupe } = useAction();
-  const raccorder = () => void lancer(async () => { setCmd(await envoyer<Commande>(`/v1/sites/${site.id}/enrollments`)); });
+  const obtenir = (nouvelle: boolean) => {
+    const c = commandes.get(site.id);
+    if (!nouvelle && valable(c)) { setCmd(c); return; }       // aucune création : la commande affichée vaut encore
+    if (enCours.current) return;                              // double clic avant le rendu du bouton désactivé
+    enCours.current = true;
+    void lancer(async () => {
+      try {
+        const n = await envoyer<Commande>(`/v1/sites/${site.id}/enrollments`);
+        commandes.set(site.id, n);
+        setCmd(n);
+      } finally {
+        enCours.current = false;
+      }
+    });
+  };
   const copier = () => void lancer(async () => {
     if (!cmd) return;
     await navigator.clipboard.writeText(cmd.commande);
     return "Commande copiée.";
   });
+  const affichee = cmd && valable(cmd) ? cmd : null;
   return (
     <li className="carte">
       <h3>{site.nom}</h3>
       <p className="ligne">
-        <button type="button" onClick={raccorder} disabled={occupe}>Raccorder un routeur</button>
+        <button type="button" onClick={() => obtenir(false)} disabled={occupe}>Raccorder un routeur</button>
         <a className="bouton" href={`/v1/sites/${site.id}/redirection.html`} download="login.html">Page de connexion du hotspot</a>
       </p>
       <Alerte message={erreur} />
-      {cmd ? (
+      {affichee ? (
         <>
-          <p>Collez cette commande dans le terminal de votre routeur MikroTik. Elle expire le {dateHeure(cmd.expire_le)} (heure du Burkina) et ne sert qu'une fois.</p>
-          <pre tabIndex={0}>{cmd.commande}</pre>
-          <button type="button" onClick={copier}>Copier</button>
+          <p>Collez cette commande dans le terminal de votre routeur MikroTik. Elle expire le {dateHeure(affichee.expire_le)} (heure du Burkina) et ne sert qu'une fois.</p>
+          <pre tabIndex={0}>{affichee.commande}</pre>
+          <p className="ligne">
+            <button type="button" onClick={copier}>Copier</button>
+            <button type="button" className="secondaire" onClick={() => obtenir(true)} disabled={occupe}>Nouvelle commande</button>
+          </p>
+          <p className="aide">Une nouvelle commande ne sert que pour un second routeur ou si celle-ci a déjà servi : tant qu'elle n'a pas expiré, chaque commande compte dans votre quota de routeurs.</p>
         </>
       ) : null}
       <Info message={info} />
