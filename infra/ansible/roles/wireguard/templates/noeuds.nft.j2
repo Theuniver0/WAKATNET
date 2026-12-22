@@ -10,6 +10,9 @@ table inet wakatnet_noeuds {
 	chain entree {
 		type filter hook input priority filter; policy accept;
 		udp dport {{ wk_noeuds_port }} ip saddr != {{ wk_noeuds_pair_ip_publique }} counter drop
+		# Revue du 21/12/2026 (mineur) : la règle précédente ne voit que l'IPv4 ; en IPv6, le port restait ouvert à tous
+		# par la table publique. L'autre nœud est joint en IPv4 (wk_noeuds_pair_ip_publique) : tout IPv6 est refusé.
+		meta nfproto ipv6 udp dport {{ wk_noeuds_port }} counter drop
 		iifname != "wk-noeuds" return
 		ct state established,related accept
 		ip saddr {{ wk_noeuds_pair_ip }} tcp dport 5432 accept
