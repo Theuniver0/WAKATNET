@@ -1475,3 +1475,24 @@ Produit par un workflow de 4 agents : rédaction et tests, deux relectures adver
 - **Non prouvé** : B2 sur conteneur. Le banc n'applique ni `wireguard` ni `noeud_wakatnet`, et ce bac à sable n'a pas le module WireGuard. Premier passage à surveiller sur la VM.
 - **Observé** : `test_t04_indispo` (c, d, e) a échoué une fois, puis passé au tour suivant sans changement de code. Il est intermittent ; à surveiller.
 - **Rien n'est poussé** : CLAUDE.md dit « Pas de git push ».
+
+## 22/12/2026 — Constats mineurs de la revue, test instable, verrous (branche claude/ecstatic-maxwell-iufeyd)
+
+- **Demande** (relayée de l'autre session) : tout ce qui est faisable sans intervention de Yacouba. Soit la partie B3 de la liste du travail restant : tous les défauts mineurs de la revue du 21/12, le test instable `test_t04_indispo`, et le refus en SQL de CREATED → PENDING au-delà de 2 min. Puis la protection de `main` si les droits le permettent.
+- **Corrigé**, un commit par correction, avec son test :
+  - **API** : N3, N5, N6 (`openapi.yaml`), N7 et N8 ;
+  - **tableau de bord** : quota de raccordement, `/v1/moi` en 503, `useCharge`, confirmation de « Suspendre » ;
+  - **`login.html`** : les codes de refus sont traduits ;
+  - **infra** : Node 22.23.4 partout ; verrous pgBackRest hors de `/tmp` ; banc de sauvegarde arrêté sur un échec de `migrer.sh` ; IPv6 fermé sur le port de wk-noeuds ; fichiers et unités retirés du dépôt effacés du nœud ;
+  - **base** : `migrer.sh` revérifie chaque fichier sous le verrou ; migrations 0056 (paramètres entiers), 0057 (RLS sur `app.tenant`), 0058 (alerte `pairs_en_trop`), 0059 (réémission et frais papier), 0060 (MoneyFusion PENDING borné à 90 s).
+- **`test_t04_indispo`** : la cause est prouvée dans le source de FreeRADIUS 3.2. L'instant écrit dans le detail vient de `time(NULL)` (`request_alloc`), une horloge grossière qui peut retarder d'un tic. On passe à une marge de 50 ms ; c échoué n'entraîne plus d et e.
+- **Relecture d'argent** (règle 4, second agent), sur N7, N8, 0059 et 0060 :
+  - Un défaut trouvé dans 0060 et corrigé (31ef4ca) : l'URL était remise à un paiement déjà EXPIRED.
+  - Réserves acceptées : un rejeu de webhook en fin de fenêtre de 24 h n'est plus rattrapé ; la famine théorique d'un reversement au montant aberrant (mode B verrouillé).
+- **Protection de `main` non activée** : l'appliquer aussi aux administrateurs, avec la relecture obligatoire du CODEOWNER, bloquerait toutes les fusions de Yacouba, seul propriétaire du code, qui ne peut pas approuver sa propre PR. C'est à lui de décider : appliquer aux administrateurs ET retirer la relecture obligatoire, ou laisser en l'état.
+- **Laissé de côté** :
+  - I4, I5, I9, l'expiration à 3 min et l'hypothèse MoneyFusion ;
+  - la rotation de la clé d'un nœud et l'inventaire du banc CHR (il faut un vrai CHR) ;
+  - le test fonctionnel IPv6 : le bac à sable n'a pas d'IPv6, la règle n'a été que chargée et listée ;
+  - `login.html` sur un vrai RouterOS.
+- **Preuves** : voir le message de la PR (suites API, radius, wg-agent, e2e, sauvegarde, Ansible).
