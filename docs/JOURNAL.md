@@ -1446,3 +1446,32 @@ Produit par un workflow de 4 agents : rédaction et tests, deux relectures adver
   - IP des nœuds à déclarer par chaque propriétaire.
 - **À faire par Yacouba** : supprimer le secret réseau « Jeton bac à sable pawaPay » de l'environnement (je ne peux pas supprimer un secret).
 
+
+## 21-22/12/2026 — Revue complète, puis corrections (branche claude/ecstatic-maxwell-iufeyd)
+
+- **Demande** : revue complète de `main` (bugs, sécurité, qualité, échecs CI), puis correction des constats, un commit par correction avec son test.
+- **Revue** : `docs/REVUE_COMPLETE_2026-12-21.md`. Elle relève 3 bloquants et 9 importants nouveaux, et 4 bloquants encore ouverts de la revue du 15/11. Échecs CI : ceux de radius (15/11) et de la nuit (14/11) étaient déjà corrigés sur `main` ; celui du 23/11 est ponctuel, sans cause prouvable.
+- **Corrigé** :
+  - bloquants nouveaux B1 (LISTEN sur une réplique), B2 (`wg0` et `wg-agent` par Ansible) et B3 (essai de restauration) ;
+  - bloquants du 15/11 P1 à P4 ;
+  - importants I1 (migration 0055), I2 (migration 0054), I3, I6, I7 et I8.
+  Le code d'argent a été relu par un second agent (règle 4), sans bloquant.
+- **Laissé de côté (décisions)** :
+  - I4 (`login-by`, CHR d'abord) ;
+  - I5 (`sensitive`, ADR 0023) ;
+  - I9 (droits du spool) ;
+  - durée d'expiration de 3 min ;
+  - hypothèse MoneyFusion de 0054 ;
+  - `marquer_spool_vide` avec deux spools.
+- **Preuves (HEAD de la branche)** :
+  - radius/tests/run.sh : 294 passés, 19 ignorés, EXIT 0 ;
+  - le test d'I1 échoue sans 0055 ;
+  - apps/api/tests/run.sh : 231/231 ;
+  - apps/wg-agent/tests/run.sh : SUCCÈS, et le test de B1 échoue avec l'ancien agent ;
+  - infra/noeud/essais/sauvegarde.sh : SUCCÈS ;
+  - infra/ansible/essais/essai.sh (ubuntu2404) : SUCCÈS ;
+  - ansible-lint : profil production.
+  Non lancés ici : Debian 13 et e2e.
+- **Non prouvé** : B2 sur conteneur. Le banc n'applique ni `wireguard` ni `noeud_wakatnet`, et ce bac à sable n'a pas le module WireGuard. Premier passage à surveiller sur la VM.
+- **Observé** : `test_t04_indispo` (c, d, e) a échoué une fois, puis passé au tour suivant sans changement de code. Il est intermittent ; à surveiller.
+- **Rien n'est poussé** : CLAUDE.md dit « Pas de git push ».
