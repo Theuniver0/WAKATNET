@@ -74,6 +74,26 @@ test("wk_api sans contexte : zéro ligne sur chaque table cloisonnée, sans erre
   }
 });
 
+test("migration 0057 (revue du 21/12) : app.tenant sous RLS ; wk_api ne voit que son propriétaire, rien sans contexte", async () => {
+  const [{ n }] = await sql<{ n: string }>(URL_API, "SELECT count(*)::text AS n FROM app.tenant");
+  assert.equal(n, "0", "sans contexte : aucun propriétaire");
+  const c = new pg.Client({ connectionString: URL_API });
+  await c.connect();
+  try {
+    await c.query("BEGIN");
+    await c.query("SELECT set_config('wakatnet.tenant_id', $1, true)", [A.tenant]);
+    const r = await c.query("SELECT id::text AS id, suspendu FROM app.tenant");
+    assert.deepEqual(r.rows.map((x) => x.id), [String(A.tenant)], "seulement A, ni B ni les autres");
+    const deB = await c.query("SELECT count(*)::int AS n FROM app.tenant WHERE id = $1", [B.tenant]);
+    assert.equal(deB.rows[0].n, 0);
+    await c.query("COMMIT");
+  } finally {
+    await c.end();
+  }
+  const [{ rls }] = await sql<{ rls: boolean }>(URL_ADMIN, "SELECT relrowsecurity AS rls FROM pg_class WHERE oid = 'app.tenant'::regclass");
+  assert.equal(rls, true);
+});
+
 test("wk_api ne lit jamais les tickets en direct (les codes valent accès) ; les forfaits, sous RLS seulement", async () => {
   await assert.rejects(sql(URL_API, "SELECT 1 FROM app.voucher"), /permission denied/);
   const [{ n }] = await sql<{ n: string }>(URL_API, "SELECT count(*)::text AS n FROM app.plan");
