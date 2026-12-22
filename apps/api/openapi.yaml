@@ -71,10 +71,10 @@ paths:
   # ADR 0017 (revue M4) : vérification de l'adresse du propriétaire, exigée pour raccorder un routeur.
   /v1/verification/confirmer:
     post:
-      summary: Lien de vérification suivi (jeton à usage unique, 24 h) ; la page demande un clic, un GET ne consomme rien
+      summary: "Lien de vérification suivi (jeton à usage unique, 24 h) ; la page demande un clic, un GET ne consomme rien ; le mot de passe se choisit ici (migration 0043)"
       security: []
-      requestBody: { required: true, content: { application/json: { schema: { type: object, required: [jeton], properties: { jeton: { type: string } } } } } }
-      responses: { "200": { description: Adresse vérifiée }, "404": { description: Lien invalide ou expiré } }
+      requestBody: { required: true, content: { application/json: { schema: { type: object, required: [jeton, mot_de_passe], properties: { jeton: { type: string }, mot_de_passe: { type: string, minLength: 10, maxLength: 200 } } } } } }
+      responses: { "200": { description: Adresse vérifiée, mot de passe enregistré }, "404": { description: Lien invalide ou expiré }, "422": { description: "Mot de passe de 10 à 200 caractères exigé ; lien intact" } }
   /v1/verification/envoyer:
     post:
       summary: Nouveau lien de vérification pour le propriétaire connecté (3 par heure)
@@ -103,7 +103,11 @@ paths:
     post:
       summary: Double authentification du super-admin (RFC 6238) ; un code ne sert qu'une fois
       security: []
-      responses: { "200": { description: Session validée pour /admin }, "401": { description: Code invalide ou déjà utilisé } }
+      responses:
+        "200": { description: Session validée pour /admin }
+        "401": { description: "Connexion requise, code invalide ou déjà utilisé" }
+        "403": { description: "Double authentification indisponible pour cette session (aucun secret TOTP)" }
+        "429": { description: "Trop d'essais (5 en 15 min, réservés avant la vérification) : session fermée, cookie effacé" }
   # Phase 4 (ADR 0014) : exploitation commerciale. Rôles par route : P = propriétaire, G = gérant, V = vendeur.
   /v1/sites:
     get: { summary: Sites du propriétaire, responses: { "200": { description: Sites }, "401": { description: Connexion requise }, "403": { description: Rôle refusé } } }
@@ -254,7 +258,11 @@ paths:
         "403": { description: Propriétaire suspendu }
   /v1/compte-marchand:
     put:
-      summary: Enregistre ou remplace les clés du compte marchand (mode A) ; elles ne sont jamais rendues
+      summary: "Enregistre ou remplace les clés du compte marchand (mode A, propriétaire) ; elles ne sont jamais rendues"
+      description: >
+        Si l'adaptateur sait vérifier le compte chez le fournisseur, il le fait avant l'enregistrement : d'abord le refus
+        pour paiements ouverts, puis la limite de 5 vérifications par heure (migration 0037). Un propriétaire suspendu
+        n'a plus de session (401).
       requestBody:
         required: true
         content:
@@ -263,28 +271,39 @@ paths:
               type: object
               required: [fournisseur, cles]
               properties:
-                fournisseur: { type: string, description: "« mock » tant que le vrai adaptateur attend ses clés (ticket 08)" }
+                fournisseur: { type: string, description: "« moneyfusion » (ADR 0024 ; vrai lien refusé avant G-ARGENT) ; « mock » en test seulement" }
                 cles: { type: object }
       responses:
-        "200": { description: "URL du webhook à déclarer chez le fournisseur", content: { application/json: { schema: { type: object, properties: { fournisseur: { type: string }, url_webhook: { type: string } } } } } }
-        "401": { description: Identité absente ou invalide }
-        "403": { description: Propriétaire suspendu }
-        "409": { description: Changement de fournisseur impossible tant que des paiements sont ouverts }
-        "422": { description: Fournisseur inconnu ou clés invalides }
-        "503": { description: Clés de chiffrement absentes de la configuration }
+        "200":
+          description: "À déclarer chez le fournisseur : URL du webhook, IP publiques des nœuds (d'où partent les appels), adresse du portail (page de retour)"
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  fournisseur: { type: string }
+                  url_webhook: { type: string }
+                  ips_serveurs: { type: array, items: { type: string } }
+                  url_portail: { type: [string, "null"] }
+        "401": { description: "Identité absente ou invalide (propriétaire suspendu compris)" }
+        "403": { description: "En-tête anti-CSRF manquant, ou rôle refusé (propriétaire seulement)" }
+        "409": { description: "Tout changement de compte marchand (fournisseur ou clés) refusé tant que des paiements sont ouverts (24 h au plus ; migrations 0037 et 0054)" }
+        "422": { description: Fournisseur inconnu, clés invalides ou compte refusé par le fournisseur }
+        "429": { description: "Trop de vérifications de compte marchand (5 par heure et par propriétaire)" }
+        "503": { description: "Clés de chiffrement absentes de la configuration, ou fournisseur injoignable" }
   /webhooks/{fournisseur}/{webhook}:
     post:
-      summary: Webhook d'un fournisseur ; signé, corps brut conservé ; déclenche verify(), qui fait foi
+      summary: "Webhook d'un fournisseur : simple déclencheur de verify(), qui fait foi ; signature vérifiée si le fournisseur signe (MoneyFusion ne signe pas, ADR 0024) ; corps brut conservé"
       security: []
       parameters:
         - { name: fournisseur, in: path, required: true, schema: { type: string } }
         - { name: webhook, in: path, required: true, schema: { type: string, pattern: "^[A-Za-z0-9_-]{24}$" } }
       requestBody: { required: true, content: { "*/*": {} } }
       responses:
-        "200": { description: Événement enregistré (doublon sans effet) }
+        "200": { description: "Événement enregistré et paiement vérifié ; doublon (deja_recu) ou paiement inconnu de ce compte (ignore) : sans effet, aucun appel au fournisseur" }
         "400": { description: Événement invalide (identifiant ou référence hors forme) ; aucun effet }
         "503": { description: Paiement non configuré }
-        "401": { description: Signature invalide ; aucun effet }
+        "401": { description: "Signature invalide, corps illisible ou jeton différent de celui noté pour ce paiement ; aucun effet" }
         "404": { description: Compte marchand inconnu }
   # Portail captif : pages HTML publiques, rendues côté serveur (ADR 0013 §10 ; SPEC §7.1, §7.2).
   /p/{site}:
@@ -295,7 +314,7 @@ paths:
     get: { summary: Forfaits en vente, security: [], responses: { "200": { description: Page HTML }, "404": { description: Site inconnu } } }
   /p/{site}/payer:
     get: { summary: Formulaire de paiement, security: [], responses: { "200": { description: Page HTML } } }
-    post: { summary: Création du paiement (idempotente sur la soumission, P9 ; limitée par numéro, appareil et site), security: [], responses: { "303": { description: Vers le suivi de l'achat }, "409": { description: Vente en ligne indisponible }, "422": { description: Saisie invalide }, "429": { description: Trop de demandes }, "503": { description: Paiement non configuré } } }
+    post: { summary: Création du paiement (idempotente sur la soumission, P9 ; limitée par numéro, appareil et site), security: [], responses: { "303": { description: "Vers la page de paiement hébergée du fournisseur (flux redirect, MoneyFusion), sinon vers le suivi de l'achat" }, "409": { description: Vente en ligne indisponible }, "422": { description: Saisie invalide }, "429": { description: Trop de demandes }, "503": { description: Paiement non configuré } } }
   /p/{site}/achat/{ref}:
     get: { summary: Suivi d'un achat, puis ticket et auto-connexion, security: [], responses: { "200": { description: Page HTML }, "404": { description: Inconnu } } }
   /p/{site}/etat/{ref}:
