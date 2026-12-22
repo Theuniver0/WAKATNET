@@ -56,22 +56,34 @@ export function Choix({ libelle, valeur, onChange, options, requis = false }: {
   );
 }
 
-/** Charge une ressource ; garde l'erreur lisible et permet de recharger. */
-export function useCharge<T>(charger: () => Promise<T>, actif = true): { donnees: T | null; erreur: string | null; recharger: () => void } {
+/** Charge une ressource ; garde l'erreur lisible et permet de recharger (revue du 21/12) : `chargement` vrai pendant
+ *  chaque appel ; l'erreur précédente s'efface dès le nouvel appel ; après une erreur, plus aucune donnée n'est rendue
+ *  (jamais de données périmées à côté d'une erreur). Pendant un rechargement réussi jusque-là, les données restent. */
+export function useCharge<T>(charger: () => Promise<T>, actif = true): {
+  donnees: T | null; erreur: string | null; chargement: boolean; recharger: () => void;
+} {
   const [donnees, setDonnees] = useState<T | null>(null);
   const [erreur, setErreur] = useState<string | null>(null);
+  const [chargement, setChargement] = useState(actif);
   const [n, setN] = useState(0);
   const f = useRef(charger);
   f.current = charger;
   useEffect(() => {
-    if (!actif) return;
+    if (!actif) { setChargement(false); return; }
     let vivant = true;
-    f.current().then((d) => { if (vivant) { setDonnees(d); setErreur(null); } },
-                     (e: unknown) => { if (vivant) setErreur(messageDe(e)); });
+    setErreur(null);
+    setChargement(true);
+    f.current().then((d) => { if (vivant) { setDonnees(d); setChargement(false); } },
+                     (e: unknown) => { if (vivant) { setDonnees(null); setErreur(messageDe(e)); setChargement(false); } });
     return () => { vivant = false; };
   }, [n, actif]);
   const recharger = useCallback(() => setN((x) => x + 1), []);
-  return { donnees, erreur, recharger };
+  return { donnees, erreur, chargement, recharger };
+}
+
+/** Indication de chargement, annoncée aux lecteurs d'écran. */
+export function Chargement({ actif }: { actif: boolean }) {
+  return actif ? <p role="status" className="aide">Chargement…</p> : null;
 }
 
 /** Exécute une action avec message de succès ou d'erreur. */

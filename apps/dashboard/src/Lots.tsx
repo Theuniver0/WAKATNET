@@ -1,7 +1,7 @@
 import { useState, type FormEvent } from "react";
 import { envoyer, lire, type Forfait, type Lot, type Moi, type PointDeVente, type StatPapier } from "./api.ts";
 import { dateHeure, franc } from "./format.ts";
-import { Alerte, Champ, Choix, Ecran, Info, useAction, useCharge } from "./ui.tsx";
+import { Alerte, Chargement, Champ, Choix, Ecran, Info, useAction, useCharge } from "./ui.tsx";
 
 type Reemission = { forfaits: { forfait_id: string; forfait: string; tickets: number; courts: number }[] };
 
@@ -62,6 +62,7 @@ export function Lots({ moi }: { moi: Moi }) {
         </form>
       ) : null}
       <Alerte message={erreur ?? lots.erreur ?? forfaits.erreur ?? pdv.erreur ?? importes.erreur} />
+      <Chargement actif={lots.chargement || forfaits.chargement || pdv.chargement || importes.chargement} />
       <Info message={info} />
 
       {proprietaire && aReemettre > 0 ? (
@@ -127,6 +128,7 @@ export function Lots({ moi }: { moi: Moi }) {
       <section aria-labelledby="titre-stats">
         <h2 id="titre-stats">Statistiques par point de vente</h2>
         <Alerte message={stats.erreur} />
+        <Chargement actif={stats.chargement} />
         {stats.donnees && stats.donnees.length === 0 ? <p>Pas encore de statistiques.</p> : null}
         {stats.donnees && stats.donnees.length > 0 ? (
           <table>

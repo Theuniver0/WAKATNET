@@ -1,7 +1,7 @@
 import { useState } from "react";
 import { envoyer, lire, modifier, type Proprietaire } from "./api.ts";
 import { franc } from "./format.ts";
-import { Alerte, Champ, Ecran, Info, useAction, useCharge } from "./ui.tsx";
+import { Alerte, Chargement, Champ, Ecran, Info, useAction, useCharge } from "./ui.tsx";
 
 function Ligne({ p, apres }: { p: Proprietaire; apres: () => void }) {
   const [montant, setMontant] = useState("");
@@ -73,6 +73,7 @@ export function Admin() {
   return (
     <Ecran titre="Administration">
       <Alerte message={liste.erreur} />
+      <Chargement actif={liste.chargement} />
       {liste.donnees && liste.donnees.length === 0 ? <p>Aucun propriétaire.</p> : null}
       {liste.donnees && liste.donnees.length > 0 ? (
         <table>

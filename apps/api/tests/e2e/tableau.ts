@@ -203,8 +203,15 @@ try {
   console.log("ok : compte marchand MoneyFusion enregistré (faux serveur), lien étranger refusé, IP à déclarer affichées");
 
   // ======================================================= parcours 2 : créer ses forfaits
+  // Revue du 21/12 (useCharge) : liste en panne → l'erreur, sans « Chargement… » ni données.
+  await panneGet(page, "/v1/forfaits");
   await page.getByRole("link", { name: "Forfaits", exact: true }).click();
   await titre(page, "Forfaits");
+  await page.getByText("panne simulée (test)").waitFor();
+  assert.equal(await page.getByText("Chargement…").count(), 0, "plus de chargement après l'erreur");
+  // Nouvel appel (lent) : l'erreur s'efface dès son départ, « Chargement… » s'affiche pendant.
+  await page.unroute("**/v1/forfaits");
+  await panneGet(page, "/v1/forfaits", 1500);
   await page.getByLabel("Nom", { exact: true }).fill("1 heure");
   await page.getByLabel("Prix (F)").fill("200");
   await page.getByLabel("Durée de connexion (minutes)").fill("60");
@@ -212,8 +219,23 @@ try {
   await page.getByLabel("Débit (ex. 2M/2M)").fill("2M/2M");
   await page.getByLabel("Appareils").fill("1");
   await page.getByRole("button", { name: "Créer le forfait" }).click();
+  await page.getByText("Chargement…").waitFor();
+  assert.equal(await page.getByText("panne simulée (test)").count(), 0, "erreur effacée dès le nouvel appel");
   await page.getByRole("rowheader", { name: "1 heure", exact: true }).waitFor();
   await page.getByText("200 F").first().waitFor();
+  await page.unroute("**/v1/forfaits");
+  // Rechargement en panne : l'erreur, et plus la liste périmée à côté.
+  await panneGet(page, "/v1/forfaits");
+  await page.getByRole("button", { name: "Retirer de la vente" }).click();
+  await page.getByText("panne simulée (test)").waitFor();
+  assert.equal(await page.getByRole("rowheader", { name: "1 heure", exact: true }).count(), 0, "aucune donnée périmée à côté de l'erreur");
+  await page.unroute("**/v1/forfaits");
+  await page.getByRole("link", { name: "Points de vente", exact: true }).click();
+  await titre(page, "Points de vente et vendeurs");
+  await page.getByRole("link", { name: "Forfaits", exact: true }).click();
+  await titre(page, "Forfaits");
+  await page.getByRole("button", { name: "Remettre en vente" }).click();
+  await page.getByRole("button", { name: "Retirer de la vente" }).waitFor();
   await auditer(page, "Forfaits");
   const [plan] = await sql<{ prix_xof: string; uptime_limit_s: number; validity_s: number; rate_limit: string; devices: number }>(URL_ADMIN,
     "SELECT prix_xof::text, uptime_limit_s, validity_s, rate_limit, devices FROM app.plan WHERE tenant_id = $1", [tenant]);

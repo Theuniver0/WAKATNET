@@ -1,7 +1,7 @@
 import { useState, type FormEvent } from "react";
 import { envoyer, lire, modifier, type Forfait, type Moi } from "./api.ts";
 import { duree, entierOuNull, franc } from "./format.ts";
-import { Alerte, Champ, Ecran, Info, useAction, useCharge } from "./ui.tsx";
+import { Alerte, Chargement, Champ, Ecran, Info, useAction, useCharge } from "./ui.tsx";
 
 export function Forfaits({ moi }: { moi: Moi }) {
   const ecriture = moi.role === "proprietaire";
@@ -52,6 +52,7 @@ export function Forfaits({ moi }: { moi: Moi }) {
         </form>
       ) : <p>Vous consultez les forfaits en lecture seule.</p>}
       <Alerte message={erreur ?? liste.erreur} />
+      <Chargement actif={liste.chargement} />
       <Info message={info} />
       {liste.donnees && liste.donnees.length === 0 ? <p>Aucun forfait pour l'instant.</p> : null}
       {liste.donnees && liste.donnees.length > 0 ? (
