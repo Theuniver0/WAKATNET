@@ -152,6 +152,11 @@
     mode: "0755"
   notify: Redémarrer wg-agent
 
+- name: Fichiers et unités retirés du dépôt
+  ansible.builtin.include_tasks: perimes.yml
+  vars:
+    noeud_wakatnet_archives: [infra, code]
+
 - name: Archives effacées du poste de contrôle
   delegate_to: localhost
   become: false
