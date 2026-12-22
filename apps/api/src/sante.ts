@@ -52,6 +52,11 @@ export const REGLES: Regle[] = [
   { id: "sonde_lente", titre: "authorize lent (sonde > 100 ms)", active: (v) => (v("sonde_authorize_ms") ?? 0) > 100 },
   { id: "spool_bloque", titre: "Spool d'accounting en attente depuis plus de 10 min", active: (v) => (v("spool_age_s") ?? 0) > 600 },
   { id: "routeurs_muets", titre: "Routeurs sans échange WireGuard depuis plus de 3 min", active: (v) => (v("routeurs_sans_handshake") ?? 0) > 0 },
+  // Migration 0058 (revue du 21/12/2026) : plus de pairs sur wg0 que la base n'en veut. wg-agent ne retire plus (garde
+  // anti-effacement, plan.go : au-delà du seuil, AUCUN retrait sans WAKATNET_WG_RETRAIT_MASSIF=1) : des routeurs révoqués
+  // gardent leur tunnel. Une révocation juste avant la mesure peut l'ouvrir un tour (l'agent retire en 30 s au plus).
+  { id: "pairs_en_trop", titre: "Pairs WireGuard présents sur wg0 sans être voulus (retraits bloqués : routeurs révoqués encore raccordés)",
+    active: (v) => { const p = v("pairs_wg0"), w = v("pairs_voulus"); return p !== undefined && w !== undefined && p > w; } },
   // Migration 0032 (revue M7) : sur le primaire, aucun routeur actif n'a d'IP notée depuis 10 min. wg-agent n'écrit
   // plus (arrêté, ancien, schéma en retard) : les hotspots ont perdu leur budget de paiement propre.
   // ADR 0017 (revue M4) : les adresses de l'overlay ne reviennent jamais ; prévenir avant qu'il soit plein.
@@ -181,6 +186,7 @@ export async function mesurer(cfg: ConfigSante, maintenant = new Date()): Promis
   try {
     const { stdout } = await executer("wg", ["show", cfg.interfaceWg, "latest-handshakes"], { timeout: 5000 });
     m.push({ nom: "routeurs_sans_handshake", aide: "pairs WireGuard sans échange depuis plus de 3 min", valeur: routeursSansHandshake(stdout, maintenant) });
+    m.push({ nom: "pairs_wg0", aide: "pairs WireGuard présents sur l'interface", valeur: stdout.split("\n").filter((l) => l.trim()).length });
   } catch { /* wg absent ou interface absente : pas de mesure (pas d'alerte inventée) */ }
   for (const service of cfg.services) {
     let actif = 0;
