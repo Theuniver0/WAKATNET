@@ -2,7 +2,7 @@
 // Tickets : .scratch/phase-3-portail-paiement/issues/03-paiements-mock.md, 04-confirmation-credits.md
 import assert from "node:assert/strict";
 import { randomBytes } from "node:crypto";
-import { test } from "node:test";
+import { mock, test } from "node:test";
 import fc from "fast-check";
 import { MockProvider } from "../../../packages/payments/src/index.ts";
 import { avecApp, routeur, sql, URL_ADMIN, entetes } from "./aide.ts";
@@ -553,4 +553,98 @@ test("migration 0032 : wg_points_noter écrit l'IP d'un routeur actif, au plus t
     assert.equal((await sql<{ ip: string | null }>(URL_ADMIN, "SELECT host(ip_publique) AS ip FROM app.router WHERE id = $1", [r]))[0].ip, null);
     await assert.rejects(sql(URL_ADMIN, "SELECT app.wg_points_noter(ARRAY['a','b'], ARRAY['1.2.3.4']::inet[], ARRAY[now()])"), /longueurs différentes/);
   });
+});
+
+/** Livre un webhook mock signé (idEvenement choisi) ; rend la réponse JSON. */
+async function livrer(app: App, v: { secret: string; webhook: string }, reference: string, idEvenement: string) {
+  const m = new MockProvider(v.secret, null);
+  const corps = m.corps(reference, idEvenement);
+  const x = await app.inject({ method: "POST", url: `/webhooks/mock/${v.webhook}`,
+    headers: { "content-type": "application/json", "x-mock-signature": m.signer(corps) }, payload: corps });
+  assert.equal(x.statusCode, 200, x.body);
+  return x.json() as { ok: boolean; statut?: string; deja_recu?: boolean };
+}
+
+/** Espion de verify() du MockProvider : nombre d'appels pour une référence. */
+function espionVerify() {
+  const e = mock.method(MockProvider.prototype, "verify");
+  return { pour: (ref: string) => e.mock.calls.filter((c) => c.arguments[0] === ref).length, fin: () => e.mock.restore() };
+}
+
+test("revue du 21/12 (N8) : un webhook en double ne relance pas verify() ; un nouvel événement, si ; le rapprochement périodique reste le filet", async () => {
+  const espion = espionVerify();
+  try {
+    await avecApp(async (app) => {
+      const v = await vendeur(app, "N8 double");
+      const r = await creer(app, v, "07");               // reste PENDING tant que le fournisseur ne confirme pas
+      if (r.statut !== "cree") assert.fail(r.statut);
+      const base0 = espion.pour(r.reference);
+      assert.equal((await livrer(app, v, r.reference, "evt_a")).statut, "PENDING");
+      assert.equal(espion.pour(r.reference), base0 + 1, "premier événement : verify()");
+      for (let i = 0; i < 3; i++) {
+        const x = await livrer(app, v, r.reference, "evt_a");
+        assert.equal(x.deja_recu, true);
+        assert.equal(x.statut, "PENDING");
+      }
+      assert.equal(espion.pour(r.reference), base0 + 1, "doubles : aucun appel au fournisseur");
+      // Le fournisseur confirme ; un double de l'ancien événement ne le voit pas (aucun appel) ; le filet, si.
+      new MockProvider(v.secret, null).confirmer(r.reference);
+      await livrer(app, v, r.reference, "evt_a");
+      assert.equal(espion.pour(r.reference), base0 + 1);
+      assert.equal((await statut(r.reference)).statut, "PENDING");
+      assert.equal(await app.paiement!.rapprocher(r.reference, BigInt(v.tenant), undefined, "rapprochement"), "SUCCEEDED");
+      const [e] = await sql<{ n: number }>(URL_ADMIN, "SELECT count(*)::int AS n FROM app.payment_event WHERE payment_id = $1", [(await statut(r.reference)).id]);
+      assert.equal(e.n, 1, "un seul événement conservé");
+      // Second paiement : un NOUVEL événement déclenche bien verify() et livre le ticket.
+      const r2 = await creer(app, v, "07");
+      if (r2.statut !== "cree") assert.fail(r2.statut);
+      const b2 = espion.pour(r2.reference);
+      await livrer(app, v, r2.reference, "evt_b");
+      new MockProvider(v.secret, null).confirmer(r2.reference);
+      assert.equal((await livrer(app, v, r2.reference, "evt_c")).statut, "SUCCEEDED");
+      assert.equal(espion.pour(r2.reference), b2 + 2);
+    });
+  } finally {
+    espion.fin();
+  }
+});
+
+test("propriété (N8) : quelle que soit la suite de webhooks (doubles compris) et l'instant de la confirmation, verify() une fois par événement nouveau tant que non final ; après le filet, SUCCEEDED ⇔ confirmé, un ticket, une écriture", async () => {
+  const espion = espionVerify();
+  try {
+    await avecApp(async (app) => {
+      const v = await vendeur(app, "N8 propriété", { recharge: 1_000_000 });
+      await fc.assert(fc.asyncProperty(
+        fc.array(fc.constantFrom("e0", "e1", "e2"), { minLength: 1, maxLength: 8 }),
+        fc.nat({ max: 8 }),                                 // instant de la confirmation (au-delà : jamais confirmé)
+        async (suite, quand) => {
+          const r = await creer(app, v, "07");
+          if (r.statut !== "cree") assert.fail(r.statut);
+          const pfx = randomBytes(6).toString("hex");
+          const depart = espion.pour(r.reference);
+          let attendus = 0, confirme = false, final = false;
+          const vus = new Set<string>();
+          for (let i = 0; i < suite.length; i++) {
+            if (i === quand) { new MockProvider(v.secret, null).confirmer(r.reference); confirme = true; }
+            const id = `${pfx}_${suite[i]}`;
+            await livrer(app, v, r.reference, id);
+            if (vus.has(id)) continue;
+            vus.add(id);
+            if (!final) { attendus++; if (confirme) final = true; }
+          }
+          assert.equal(espion.pour(r.reference) - depart, attendus, "verify() : une fois par événement nouveau, tant que non final");
+          assert.equal((await statut(r.reference)).statut, final ? "SUCCEEDED" : "PENDING");
+          // Filet : le rapprochement périodique voit toujours le paiement confirmé, même si ses webhooks étaient des doubles.
+          await app.paiement!.rapprocher(r.reference, BigInt(v.tenant), undefined, "rapprochement");
+          const p = await statut(r.reference);
+          assert.equal(p.statut, confirme ? "SUCCEEDED" : "PENDING");
+          assert.equal(await transactionsDe(p.id), confirme ? 1 : 0, "une écriture par paiement confirmé, jamais deux");
+          assert.equal(p.voucher_id !== null, confirme);
+          const [e] = await sql<{ n: number }>(URL_ADMIN, "SELECT count(*)::int AS n FROM app.payment_event WHERE payment_id = $1", [p.id]);
+          assert.equal(e.n, vus.size, "un événement conservé par identifiant");
+        }), { numRuns: 25 });
+    });
+  } finally {
+    espion.fin();
+  }
 });
