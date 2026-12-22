@@ -96,7 +96,11 @@ def _verifier_rejeu(e: dict):
     assert len(lignes) == 1
     active_le, rejoue_le = (x.timestamp() for x in lignes[0])
     # Activation à l'instant de RÉCEPTION (envoi)…
-    assert int(e["envoi"]) <= active <= e["envoi"] + 1.5, (e["envoi"], active)
+    # FreeRADIUS date la requête par time(NULL) (src/main/util.c, request_alloc), horloge grossière du noyau : elle
+    # peut retarder de quelques millisecondes (un tic) sur time.time(). Juste après un changement de seconde, elle
+    # donne encore la seconde précédente (échec observé le 21/12/2026 : envoi 1797896624.004, activation 1797896623).
+    # La marge de 50 ms couvre ce tic ; le rejeu, lui, a lieu au moins ATTENTE_S plus tard (contrôlé plus bas).
+    assert int(e["envoi"] - 0.05) <= active <= e["envoi"] + 1.5, (e["envoi"], active)
     assert active_le == active == debut.timestamp()
     # … alors que le rejeu, mesuré en base, a eu lieu bien plus tard : la base était donc
     # réellement indisponible pendant l'attente de run.sh (revue du ticket 04).
@@ -148,13 +152,17 @@ def test_b_base_arretee_accounting_repond_et_attend():
 @_etape("c")
 def test_c_rejeu_complet_apres_relance():
     etat = _lire()
-    _verifier_rejeu(etat["arretee"])
-    # L'empoisonné est en quarantaine, et l'enregistrement qui le suivait est passé.
-    assert all(_session_de(c) == 1 for c in etat["voisins"])
-    with admin() as c:
-        assert c.execute("SELECT fonction, motif FROM radius.acct_quarantaine WHERE id > %s",
-                         (etat["q0"],)).fetchall() == [("acct_interim", "utilisateur_invalide")]
-    _creer_client("r9")
+    try:
+        _verifier_rejeu(etat["arretee"])
+        # L'empoisonné est en quarantaine, et l'enregistrement qui le suivait est passé.
+        assert all(_session_de(c) == 1 for c in etat["voisins"])
+        with admin() as c:
+            assert c.execute("SELECT fonction, motif FROM radius.acct_quarantaine WHERE id > %s",
+                             (etat["q0"],)).fetchall() == [("acct_interim", "utilisateur_invalide")]
+    finally:
+        # Préparation de l'étape d, même si c échoue : sinon d et e échouent en cascade (aucun client r9),
+        # ce qui masquait la seule vraie cause le 21/12/2026.
+        _creer_client("r9")
 
 
 @_etape("d")
