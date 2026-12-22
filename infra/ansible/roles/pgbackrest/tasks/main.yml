@@ -18,7 +18,7 @@
     quiet: true
 
 # Audit du 13/11/2026 (ADR 0018) : la configuration appartient à root. pgBackRest, lancé en postgres, ne fait que
-# la lire (groupe postgres) ; il écrit seulement dans log-path, spool-path et lock-path (/tmp/pgbackrest). Sinon,
+# la lire (groupe postgres) ; il écrit seulement dans log-path, spool-path et lock-path (/var/spool/pgbackrest/lock). Sinon,
 # un postgres compromis pourrait rediriger le dépôt (fichier déposé dans conf.d) ou changer la phrase de passe.
 - name: Répertoires de configuration (root, lisibles par postgres)
   ansible.builtin.file:
