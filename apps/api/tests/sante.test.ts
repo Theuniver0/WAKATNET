@@ -63,6 +63,19 @@ test("silences des 5 dernières minutes et pairs WireGuard muets", () => {
   assert.equal(routeursSansHandshake(`k1\t${e - 10}\nk2\t${e - 200}\nk3\t0\n`, n), 2);
 });
 
+test("règle pairs_en_trop (migration 0058) : plus de pairs sur wg0 que voulus ; rien sans l'une des deux mesures", () => {
+  const n = new Date("2026-12-22T10:00:00Z");
+  const m = (p?: number, w?: number) => [
+    ...(p === undefined ? [] : [{ nom: "pairs_wg0", aide: "", valeur: p }]),
+    ...(w === undefined ? [] : [{ nom: "pairs_voulus", aide: "", valeur: w }])];
+  const actif = (p?: number, w?: number) => evaluer(m(p, w), {}, n).etat.pairs_en_trop?.active ?? false;
+  assert.equal(actif(5, 4), true, "un pair en trop");
+  assert.equal(actif(4, 4), false);
+  assert.equal(actif(3, 4), false, "pairs pas encore posés : ce n'est pas cette alerte");
+  assert.equal(actif(undefined, 4), false, "wg absent : pas d'alerte inventée");
+  assert.equal(actif(5, undefined), false, "base injoignable : l'alerte base_injoignable suffit");
+});
+
 test("Telegram : un POST JSON vers /bot<jeton>/sendMessage ; une erreur HTTP est une erreur", async () => {
   const recus: { url: string; corps: unknown }[] = [];
   let code = 200;
@@ -120,7 +133,10 @@ test("app.sante() : comptes seulement, et wk_sante ne lit aucune table ni n'appe
   const url = URL_API.replace(/\/\/wk_api:[^@]*@/, `//wk_sante:${process.env.WAKATNET_PG_SANTE_PASSWORD}@`);
   const [{ s }] = await sql<{ s: Record<string, unknown> }>(url, "SELECT app.sante() AS s");
   for (const cle of ["en_recuperation", "sonde_authorize_ms", "routeurs_actifs", "paiements_pending_15min", "paiements_mismatch",
-                     "replicas_en_flux", "auth_5min"]) assert.ok(cle in s, cle);
+                     "replicas_en_flux", "auth_5min", "pairs_voulus"]) assert.ok(cle in s, cle);
+  // pairs_voulus : les pairs que wg-agent doit poser (migration 0058), comptés comme app.wg_pairs().
+  const [{ w }] = await sql<{ w: number }>(URL_ADMIN, "SELECT count(*)::int AS w FROM app.wg_pairs()");
+  assert.equal(s.pairs_voulus, w);
   assert.equal(s.en_recuperation, 0);
   assert.ok(Number(s.sonde_authorize_ms) >= 0 && Number(s.sonde_authorize_ms) < 1000);
   assert.ok(!JSON.stringify(s).match(/@|[23456789ABCDEFGHJKMNPQRSTUVWXYZ]{8,16}/), "aucune adresse ni code dans les métriques");
