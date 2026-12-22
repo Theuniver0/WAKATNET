@@ -194,5 +194,34 @@ test("réémission (migration 0050) : seuls les tickets importés JAMAIS utilis�
     const [{ c2 }] = await sql<{ c2: number }>(URL_ADMIN,
       "SELECT count(*)::int AS c2 FROM app.audit_log WHERE tenant_id = $1 AND action = 'reemission_conflit'", [P.tenant]);
     assert.equal(c2, 1, "une seule fois");
+    // Migration 0059 (revue du 21/12) : un remplaçant déjà ACCEPTÉ (vendu, Start encore dans le spool) n'est pas expiré
+    // quand l'ancien s'active : alerte « reemission_double », et il reste servi.
+    const [{ r2 }] = await sql<{ r2: string }>(URL_ADMIN,
+      "SELECT n.id::text AS r2 FROM app.voucher o JOIN app.voucher n ON n.id = o.reemis_par WHERE o.tenant_id = $1 AND o.code = '567890'", [P.tenant]);
+    await sql(URL_ADMIN, `INSERT INTO radius.auth_log (router_id, tenant_id, mac, resultat, voucher_id)
+                          VALUES (NULL, $1, '02AABBCCDD01', 'Accept', $2)`, [P.tenant, r2]);
+    await sql(URL_ADMIN, "UPDATE app.voucher SET activated_at = now() WHERE tenant_id = $1 AND code = '567890'", [P.tenant]);
+    await sql(URL_ADMIN, "SELECT app.reemission_reconcilier()");
+    const [{ code: code2, expire: exp2 }] = await sql<{ code: string; expire: boolean }>(URL_ADMIN,
+      "SELECT code, coalesce(expires_at <= now(), false) AS expire FROM app.voucher WHERE id = $1", [r2]);
+    assert.equal(exp2, false, "remplaçant accepté : jamais expiré");
+    assert.deepEqual(await decider(code2), { d: "Accept", m: null }, "remplaçant accepté : toujours servi (même appareil)");
+    const [{ d2 }] = await sql<{ d2: number }>(URL_ADMIN,
+      "SELECT count(*)::int AS d2 FROM app.audit_log WHERE tenant_id = $1 AND action = 'reemission_double'", [P.tenant]);
+    assert.equal(d2, 1);
+    // Les deux ont servi : UN frais papier pour le couple (un ticket physique), même s'ils sont candidats au même tour.
+    await sql(URL_ADMIN, "UPDATE app.tenant SET frais_papier_depuis = now() - interval '1 hour' WHERE id = $1", [P.tenant]);
+    await sql(URL_ADMIN, "UPDATE app.voucher SET activated_at = now() WHERE id = $1", [r2]);
+    await sql(URL_ADMIN, "SELECT app.frais_papier_prelever(5000)");
+    await sql(URL_ADMIN, "SELECT app.frais_papier_prelever(5000)");
+    const [{ f }] = await sql<{ f: number }>(URL_ADMIN,
+      `SELECT count(*)::int AS f FROM ledger.transaction x JOIN app.voucher v ON x.cle = 'frais_papier:voucher:' || v.id
+        WHERE v.tenant_id = $1 AND (v.code = '567890' OR v.id = $2)`, [P.tenant, r2]);
+    assert.equal(f, 1, "un seul frais papier pour l'ancien et son remplaçant");
+    // Le ticket ordinaire K7Q2 (activé, sans jumeau) paie toujours le sien.
+    const [{ k }] = await sql<{ k: number }>(URL_ADMIN,
+      `SELECT count(*)::int AS k FROM ledger.transaction x JOIN app.voucher v ON x.cle = 'frais_papier:voucher:' || v.id
+        WHERE v.tenant_id = $1 AND v.code = 'K7Q2'`, [P.tenant]);
+    assert.equal(k, 1);
   });
 });
