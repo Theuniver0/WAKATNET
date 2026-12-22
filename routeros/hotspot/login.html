@@ -23,7 +23,8 @@ button{margin-top:1rem;width:100%;font-size:1.1rem;padding:.75rem;border:0;borde
 <main>
 <h1>Votre temps de connexion</h1>
 <p>Saisissez le code de votre ticket.</p>
-$(if error)<p class="erreur">$(error)</p>$(endif)
+$(if error)<textarea id="erreur-brute" hidden>$(error)</textarea>$(endif)
+<p class="erreur" id="erreur" role="alert" hidden></p>
 <form name="saisie" onsubmit="return envoyer()" action="$(link-login-only)" method="post">
 <label for="code">Code du ticket</label>
 <input id="code" name="code" autocomplete="off" autocapitalize="characters" spellcheck="false" maxlength="32" required>
@@ -47,6 +48,25 @@ var S=[7,12,17,22,5,9,14,20,4,11,16,23,6,10,15,21],K=[F,G,H,I];
 for(var o=0;o<L;o+=16){var a0=A,b0=B,c0=C,d0=D;for(i=0;i<64;i++){var k=i>>4,g=k==0?i:k==1?(5*i+1)%16:k==2?(3*i+5)%16:(7*i)%16;
 var v=K[k](A,B,C,D,w[o+g],S[k*4+i%4],T[i]);A=D;D=C;C=B;B=v}A=a(A,a0);B=a(B,b0);C=a(C,c0);D=a(D,d0)}
 var h="",z=[A,B,C,D];for(i=0;i<16;i++)h+=((z[i>>2]>>>((i%4)*8))&255).toString(16).replace(/^(.)$/,"0$1");return h}
+// Causes de refus de RADIUS (Reply-Message, ADR 0006 §4) traduites comme sur le portail (MESSAGES de
+// apps/api/src/portail.ts, même ordre, même recherche dans le texte). Le texte rendu par RouterOS est lu dans un
+// <textarea> (aucune balise n'y est interprétée) et réécrit par textContent : un texte inconnu s'affiche tel quel, échappé.
+var MESSAGES=[["epuise","Forfait terminé : achetez-en un nouveau."],
+["expire","Ticket expiré : achetez un nouveau forfait."],
+["ticket_inconnu","Code inconnu : vérifiez le code de votre ticket."],
+["trop_d_appareils","Ce ticket est déjà utilisé sur le nombre d'appareils permis."],
+["mauvais_site","Ce ticket n'est pas valable dans cette zone Wi-Fi."],
+["trop_de_tentatives","Trop d'essais : patientez quelques minutes."],
+["proprietaire_suspendu","Cette zone Wi-Fi est momentanément indisponible."]];
+function traduire(e){for(var i=0;i<MESSAGES.length;i++)if(e.indexOf(MESSAGES[i][0])>=0)return MESSAGES[i][1];return e}
+function afficherErreur(){
+  var b=document.getElementById("erreur-brute"),p=document.getElementById("erreur");
+  if(!b||!p)return;
+  var e=b.value.replace(/^\s+|\s+$/g,"");
+  if(e==="")return;
+  p.textContent=traduire(e);
+  p.hidden=false;
+}
 function envoyer(){
   var code=document.saisie.code.value.replace(/\s+/g,"").toUpperCase();
   document.envoi.username.value=code;
@@ -55,6 +75,7 @@ function envoyer(){
   $(endif)document.envoi.submit();
   return false;
 }
+afficherErreur();
 document.saisie.code.focus();
 </script>
 </body>
