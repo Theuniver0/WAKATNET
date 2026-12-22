@@ -276,6 +276,30 @@ test("revue du 21/12 (I2, migration 0054) : un paiement MoneyFusion sans jeton d
   });
 });
 
+test("migration 0060 (relecture d'argent de 0054) : un paiement MoneyFusion ne passe plus à PENDING au-delà de 90 s ; les autres, toujours", async () => {
+  await avecApp(async (app) => {
+    const v = await vendeur(app, "compte 0060");
+    const r = await creer(app, v, "07");
+    if (r.statut !== "cree") assert.fail(r.statut);
+    // Propriété : CREATED → PENDING réussit SAUF pour MoneyFusion créé il y a plus de 90 s ; refusé, le paiement reste
+    // CREATED, sans jeton noté, sans ticket ni écriture.
+    await fc.assert(fc.asyncProperty(fc.constantFrom("moneyfusion", "mock"), fc.integer({ min: 0, max: 600 }), async (four, age) => {
+      if (Math.abs(age - 90) <= 2) return;                                   // horloge : pas d'assertion au bord exact
+      await sql(URL_ADMIN, `UPDATE app.payment SET statut = 'CREATED', reference_fournisseur = NULL, fournisseur = $2,
+                                   cree_le = now() - make_interval(secs => $3) WHERE reference = $1`, [r.reference, four, age]);
+      const [{ s: rendu }] = await sql<{ s: string }>(URL_ADMIN,
+        "SELECT app.paiement_transition($1, 'PENDING', 'jeton-0060', NULL, NULL, 'essai') AS s", [r.reference]);
+      const refuse = four === "moneyfusion" && age > 90;
+      assert.equal(rendu, refuse ? "CREATED" : "PENDING", `${four}, ${age} s`);
+      const [p] = await sql<{ statut: string; rf: string | null; voucher: string | null }>(URL_ADMIN,
+        "SELECT statut, reference_fournisseur AS rf, voucher_id::text AS voucher FROM app.payment WHERE reference = $1", [r.reference]);
+      assert.deepEqual(p, refuse ? { statut: "CREATED", rf: null, voucher: null } : { statut: "PENDING", rf: "jeton-0060", voucher: null });
+    }), { numRuns: 40 });
+    const [{ id }] = await sql<{ id: string }>(URL_ADMIN, "SELECT id::text AS id FROM app.payment WHERE reference = $1", [r.reference]);
+    assert.equal(await transactionsDe(id), 0, "aucune écriture");
+  });
+});
+
 test("audit du 13/11/2026 (migration 0037) : changement de compte marchand et création de paiement sérialisés par la ligne du compte", async () => {
   await avecApp(async (app) => {
     const { URL_API } = await import("./aide.ts");

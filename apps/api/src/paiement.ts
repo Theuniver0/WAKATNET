@@ -105,6 +105,12 @@ export class ServicePaiement {
       // Référence du fournisseur vide (rejeu) : rien n'est écrit, celle déjà notée reste. Pour MoneyFusion, c'est le
       // jeton : sans lui, verify() ne pourrait jamais lire le paiement ; il est noté avant que le client ne reçoive la page.
       const s = await this.transition(r.reference!, "PENDING", res.referenceFournisseur || null, null, null, "charge");
+      // Migration 0060 : la base refuse PENDING à un paiement MoneyFusion créé il y a plus de 90 s (resté CREATED, sans
+      // jeton). Sa page n'est alors JAMAIS remise : le compte marchand a pu être remplacé entre-temps (0054).
+      if (s === "CREATED") {
+        return { statut: "cree", reference: r.reference!, statutPaiement: s,
+                 message: "le service de paiement a répondu trop tard ; réessayez dans quelques minutes" };
+      }
       return { statut: "cree", reference: r.reference!, statutPaiement: s, ...(res.urlPaiement ? { urlPaiement: res.urlPaiement } : {}) };
     } catch (err) {
       if (err instanceof PaiementRefuse) {
