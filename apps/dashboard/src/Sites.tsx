@@ -1,7 +1,7 @@
 import { useRef, useState, type FormEvent } from "react";
 import { envoyer, lire, type Moi, type Routeur, type Site } from "./api.ts";
 import { dateHeure } from "./format.ts";
-import { Alerte, Champ, Ecran, Info, useAction, useCharge } from "./ui.tsx";
+import { Alerte, Chargement, Champ, Ecran, Info, useAction, useCharge } from "./ui.tsx";
 
 type Commande = { commande: string; expire_le: string };
 
@@ -128,6 +128,7 @@ export function Sites({ moi }: { moi: Moi }) {
         <button type="submit" disabled={occupe}>Ajouter le site</button>
       </form>
       <Alerte message={erreur ?? sites.erreur} />
+      <Chargement actif={sites.chargement} />
       <Info message={info} />
       <section aria-labelledby="titre-sites">
         <h2 id="titre-sites">Vos sites</h2>
@@ -137,6 +138,7 @@ export function Sites({ moi }: { moi: Moi }) {
       <section aria-labelledby="titre-routeurs">
         <h2 id="titre-routeurs">Vos routeurs</h2>
         <Alerte message={routeurs.erreur} />
+        <Chargement actif={routeurs.chargement} />
         {routeurs.donnees && routeurs.donnees.length === 0 ? <p>Aucun routeur raccordé.</p> : null}
         {routeurs.donnees && routeurs.donnees.length > 0 ? (
           <table>

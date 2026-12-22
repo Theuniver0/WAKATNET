@@ -1,18 +1,19 @@
 import { useState, type FormEvent } from "react";
 import { envoyer, lire, type Paiement, type SyntheseArgent } from "./api.ts";
 import { ETATS_PAIEMENT, dateHeure, franc } from "./format.ts";
-import { Alerte, Champ, Ecran, useAction, useCharge } from "./ui.tsx";
+import { Alerte, Chargement, Champ, Ecran, useAction, useCharge } from "./ui.tsx";
 
 export function Synthese({ debut, fin, detail = false }: { debut: string; fin: string; detail?: boolean }) {
   const q = new URLSearchParams();
   if (debut) q.set("debut", debut);
   if (fin) q.set("fin", fin);
   const qs = q.toString();
-  const { donnees: s, erreur } = useCharge(() => lire<SyntheseArgent>(`/v1/argent/synthese${qs ? `?${qs}` : ""}`));
+  const { donnees: s, erreur, chargement } = useCharge(() => lire<SyntheseArgent>(`/v1/argent/synthese${qs ? `?${qs}` : ""}`));
   return (
     <section aria-labelledby="titre-synthese">
       <h2 id="titre-synthese">{debut || fin ? "Synthèse de la période" : "Synthèse du mois"}</h2>
       <Alerte message={erreur} />
+      <Chargement actif={chargement} />
       {s ? (
         <dl className="synthese">
           <div><dt>Ventes en ligne</dt><dd className="montant">{franc(s.ventes_en_ligne_xof)}</dd><dd className="aide">{s.ventes_en_ligne} vente(s)</dd></div>

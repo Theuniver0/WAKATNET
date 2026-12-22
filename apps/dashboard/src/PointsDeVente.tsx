@@ -1,6 +1,6 @@
 import { useState, type FormEvent } from "react";
 import { envoyer, lire, modifier, type PointDeVente } from "./api.ts";
-import { Alerte, Champ, Choix, Ecran, Info, useAction, useCharge } from "./ui.tsx";
+import { Alerte, Chargement, Champ, Choix, Ecran, Info, useAction, useCharge } from "./ui.tsx";
 
 type Utilisateur = { id: string; email: string; role: string; point_of_sale_id: string | null; actif: boolean };
 
@@ -69,6 +69,7 @@ export function PointsDeVente() {
         <button type="submit" disabled={a1.occupe}>Ajouter le point de vente</button>
       </form>
       <Alerte message={a1.erreur ?? pdv.erreur} />
+      <Chargement actif={pdv.chargement} />
       <Info message={a1.info} />
 
       <form onSubmit={creer} className="carte grille">
@@ -79,6 +80,7 @@ export function PointsDeVente() {
         <div className="champ"><button type="submit" disabled={a2.occupe}>Créer l'accès</button></div>
       </form>
       <Alerte message={a2.erreur ?? users.erreur} />
+      <Chargement actif={users.chargement} />
       <Info message={a2.info} />
 
       <section aria-labelledby="titre-pdv">
