@@ -123,7 +123,10 @@ done
 poser_mot_de_passe() {
   local role="$1" variable="$2"
   if [ -n "${!variable:-}" ]; then
+    # Sous le verrou des migrations (revue du 22/12/2026) : deux exécutions simultanées modifiaient la même ligne de
+    # pg_authid, et PostgreSQL refusait la seconde (« tuple concurrently updated »). Verrou de session, rendu à la fin.
     "${PSQL[@]}" -v role="$role" -v variable="$variable" <<'SQL'
+SELECT pg_advisory_lock(hashtext('wakatnet_migrations')) AS verrou \gset
 SET log_statement = 'none';
 SET log_min_error_statement = 'panic';
 SET log_min_duration_statement = -1;
