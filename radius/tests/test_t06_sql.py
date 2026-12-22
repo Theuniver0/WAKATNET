@@ -231,6 +231,39 @@ def test_acct_on_off_idempotent_et_nouvelles_sessions_preservees():
         assert c.execute("SELECT epoch FROM app.router WHERE shortname = 'r2'").fetchone()[0] == epoque + 1
 
 
+def test_acct_on_rejoue_apres_une_session_plus_recente_une_seule_session_rien_compte_deux_fois():
+    """Revue du 21/12/2026, I1 (migration 0055) : deux spools (nœuds A et B) rejouent dans un ordre non garanti.
+    Start(T+2) et un Interim traités, PUIS l'Accounting-On reçu à T+1 : la session, démarrée après le On, reste
+    ouverte et passe à la nouvelle époque. L'Interim suivant la met à jour au lieu d'en ouvrir une seconde."""
+    code, sid = nouveau_ticket(plan_id=1), _sid()
+    with admin() as c:
+        t = int(c.execute("SELECT extract(epoch FROM now())").fetchone()[0]) - 3000
+        # Aucun On antérieur à T sur r2 (les autres tests en jouent « maintenant ») : instants datés dans le passé.
+        c.execute("UPDATE app.router SET dernier_acct_on_le = NULL WHERE shortname = 'r2'")
+        epoque = c.execute("SELECT epoch FROM app.router WHERE shortname = 'r2'").fetchone()[0]
+    assert acct("acct_start", sid, code, src=R2, recu=t + 2) == "ok"
+    assert acct("acct_interim", sid, code, src=R2, duree=1200, recu=t + 1200) == "ok"
+    assert on_off(R2, t + 1) == "ok"                                     # On rejoué en retard
+    assert acct("acct_interim", sid, code, src=R2, duree=1320, recu=t + 1320) == "ok"
+    lignes = session(sid)
+    assert len(lignes) == 1, [(l["router_epoch"], l["duree_s"], l["arrete_le"]) for l in lignes]
+    assert (lignes[0]["duree_s"], lignes[0]["arrete_le"], lignes[0]["router_epoch"]) == (1320, None, epoque + 1)
+    with admin() as c:
+        total = c.execute("""SELECT sum(s.duree_s) FROM radius.session s JOIN app.voucher v ON v.id = s.voucher_id
+                              WHERE v.tenant_id = 1 AND v.code = %s""", (code,)).fetchone()[0]
+        cles = c.execute("SELECT router_epoch FROM radius.acct_cle WHERE acct_session_id = %s", (sid,)).fetchall()
+    assert total == 1320, "consommation comptée une seule fois"
+    assert cles == [(epoque + 1,)], cles
+    # Une session démarrée AVANT le On rejoué est toujours fermée par lui (comportement de 0008 inchangé).
+    avant = _sid()
+    with admin() as c:
+        c.execute("UPDATE app.router SET dernier_acct_on_le = NULL WHERE shortname = 'r2'")
+    assert acct("acct_start", avant, nouveau_ticket(plan_id=1), src=R2, recu=t + 1400) == "ok"
+    assert on_off(R2, t + 1500) == "ok"
+    assert session(avant)[0]["arrete_le"] is not None
+    assert session(sid)[0]["arrete_le"] is not None, "démarrée avant ce second On : fermée"
+
+
 def test_acct_on_off_donnee_invalide_en_quarantaine():
     assert on_off("pas-une-ip", 1_900_000_000) == "quarantaine"
     assert on_off(R2, "") == "quarantaine"
