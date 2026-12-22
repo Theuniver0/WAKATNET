@@ -22,7 +22,9 @@
 #     dans l'ordre de son numéro, dans une transaction (psql -1) ;
 #   - son empreinte SHA-256 est enregistrée ; un fichier déjà appliqué puis
 #     MODIFIÉ arrête le script (un fichier appliqué ne change jamais) ;
-#   - un verrou consultatif empêche deux exécutions simultanées ;
+#   - un verrou consultatif sérialise deux exécutions simultanées : chaque fichier est revérifié SOUS le
+#     verrou (revue du 21/12/2026 : le contrôle « déjà appliquée » le précédait, et la seconde exécution
+#     rejouait le fichier puis échouait sur la clé de schema_migrations) ;
 #   - aucune migration n'attend un verrou plus de WAKATNET_MIGRATION_ATTENTE_VERROU (200 ms par
 #     défaut) : une attente plus longue ferait patienter derrière elle toutes les lectures
 #     d'authorize, au-delà de leur statement_timeout (nœud muet). Le fichier est alors
@@ -38,7 +40,8 @@ export PGDATABASE="${PGDATABASE:-${POSTGRES_DB:?POSTGRES_DB manquant}}"
 PSQL=(psql -X -q -v ON_ERROR_STOP=1)
 ATTENTE_VERROU="${WAKATNET_MIGRATION_ATTENTE_VERROU:-200ms}"
 
-"${PSQL[@]}" -c "CREATE TABLE IF NOT EXISTS public.schema_migrations (
+# Sous le verrou : deux premières exécutions simultanées se heurtaient sur CREATE TABLE IF NOT EXISTS (clé de pg_type).
+"${PSQL[@]}" -1 -c "SELECT pg_advisory_xact_lock(hashtext('wakatnet_migrations'))" -c "CREATE TABLE IF NOT EXISTS public.schema_migrations (
   fichier text PRIMARY KEY,
   sha256 text NOT NULL,
   applique_le timestamptz NOT NULL DEFAULT now())"
@@ -66,6 +69,15 @@ SQL
       # Hors transaction : verrou consultatif de SESSION, rendu à la fin de psql.
       sortie="$({
         echo "SELECT pg_advisory_lock(hashtext('wakatnet_migrations'));"
+        echo "SELECT (SELECT sha256 FROM public.schema_migrations WHERE fichier = :'nom') IS NOT NULL AS deja,"
+        echo "       coalesce((SELECT sha256 FROM public.schema_migrations WHERE fichier = :'nom') = :'empreinte', false) AS meme \\gset"
+        echo "\\if :deja"
+        echo "  \\if :meme"
+        echo "    \\echo WAKATNET_DEJA_APPLIQUEE"
+        echo "    \\quit"
+        echo "  \\endif"
+        echo "  DO \$\$ BEGIN RAISE EXCEPTION 'fichier modifié après application (empreinte différente)'; END \$\$;"
+        echo "\\endif"
         echo "SET lock_timeout = :'attente';"
         cat "$f"
         echo "INSERT INTO public.schema_migrations (fichier, sha256) VALUES (:'nom', :'empreinte');"
@@ -73,10 +85,23 @@ SQL
     else
       sortie="$({
         echo "SELECT pg_advisory_xact_lock(hashtext('wakatnet_migrations'));"
+        echo "SELECT (SELECT sha256 FROM public.schema_migrations WHERE fichier = :'nom') IS NOT NULL AS deja,"
+        echo "       coalesce((SELECT sha256 FROM public.schema_migrations WHERE fichier = :'nom') = :'empreinte', false) AS meme \\gset"
+        echo "\\if :deja"
+        echo "  \\if :meme"
+        echo "    \\echo WAKATNET_DEJA_APPLIQUEE"
+        echo "    \\quit"
+        echo "  \\endif"
+        echo "  DO \$\$ BEGIN RAISE EXCEPTION 'fichier modifié après application (empreinte différente)'; END \$\$;"
+        echo "\\endif"
         echo "SET LOCAL lock_timeout = :'attente';"
         cat "$f"
         echo "INSERT INTO public.schema_migrations (fichier, sha256) VALUES (:'nom', :'empreinte');"
       } | "${PSQL[@]}" -1 -v nom="$nom" -v empreinte="$empreinte" -v attente="$ATTENTE_VERROU" -f - 2>&1)" && code=0 || code=$?
+    fi
+    if [ "$code" = 0 ] && grep -qx "WAKATNET_DEJA_APPLIQUEE" <<<"$sortie"; then
+      echo "déjà appliquée (par une exécution simultanée) : $nom"
+      break
     fi
     [ -n "$sortie" ] && printf '%s\n' "$sortie"
     [ "$code" = 0 ] && break

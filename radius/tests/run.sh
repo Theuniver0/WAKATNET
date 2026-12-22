@@ -70,7 +70,14 @@ for _ in $(seq 1 60); do
   sleep 1
 done
 [ "$PRET" = 1 ] || echec "PostgreSQL n'est pas prêt après 60 s"
+# Deux exécutions simultanées (revue du 21/12/2026) : le verrou les sérialise, la seconde voit chaque fichier déjà
+# appliqué sous le verrou ; toutes deux doivent réussir.
+MIGR2="$(mktemp)"
+$C exec -T postgres bash /depot/infra/sql/migrer.sh > "$MIGR2" 2>&1 & PID_MIGR2=$!
 $C exec -T postgres bash /depot/infra/sql/migrer.sh
+wait "$PID_MIGR2" || { tail -20 "$MIGR2"; rm -f "$MIGR2"; echec "migrer.sh lancé en même temps qu'un autre a échoué"; }
+rm -f "$MIGR2"
+echo "deux migrer.sh simultanés : réussis tous les deux"
 
 etape "Garde-fou ADR 0007 : les migrations seules ne créent aucun objet de test"
 OBJETS_TEST="$($C exec -T postgres psql -X -tA -U wakatnet_admin -d wakatnet -c "
