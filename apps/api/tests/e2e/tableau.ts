@@ -142,6 +142,24 @@ try {
   const commande = (await page.locator("pre").first().textContent()) ?? "";
   assert.match(commande, /\/tool fetch/, `commande d'enrôlement à coller : ${commande}`);
   assert.match(commande, /\/enroll\//);
+  // Revue du 21/12 : chaque commande compte dans le quota 30 min (0033) ; un nouveau clic, même après être allé sur un
+  // autre écran, réaffiche celle qui vaut encore, sans en créer ; « Nouvelle commande » en crée une, à la demande.
+  const jetons = async () => (await sql<{ n: number }>(URL_ADMIN,
+    "SELECT count(*)::int AS n FROM app.enrollment_token WHERE tenant_id = $1 AND consomme_le IS NULL AND expire_le > now()", [tenant]))[0].n;
+  assert.equal(await jetons(), 1);
+  await page.getByRole("button", { name: "Raccorder un routeur" }).click();
+  assert.equal(await page.locator("pre").first().textContent(), commande, "même commande réaffichée");
+  await page.getByRole("link", { name: "Forfaits", exact: true }).click();
+  await titre(page, "Forfaits");
+  await page.getByRole("link", { name: "Sites et routeurs", exact: true }).click();
+  await titre(page, "Sites et routeurs");
+  await page.getByRole("button", { name: "Raccorder un routeur" }).click();
+  assert.equal(await page.locator("pre").first().textContent(), commande, "réaffichée au retour sur l'écran");
+  assert.equal(await jetons(), 1, "aucune commande créée par les clics répétés");
+  await page.getByRole("button", { name: "Nouvelle commande" }).click();
+  for (let i = 0; i < 100 && (await page.locator("pre").first().textContent()) === commande; i++) await new Promise((ok) => setTimeout(ok, 50));
+  assert.notEqual(await page.locator("pre").first().textContent(), commande, "nouvelle commande affichée");
+  assert.equal(await jetons(), 2, "nouvelle commande à la demande");
   await auditer(page, "Sites et routeurs");
   const redirection = await telecharger(page, page.getByRole("link", { name: "Page de connexion du hotspot", exact: true }));
   assert.match((await redirection.body()).toString("utf8"), /<html/i);
