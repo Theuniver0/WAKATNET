@@ -28,8 +28,10 @@ type Reponse = { status(): number; body(): Promise<Buffer>; headers(): Record<st
 type Page = Loc & {
   goto(u: string): Promise<unknown>; evaluate<T>(s: string): Promise<T>; url(): string;
   on(e: "console" | "pageerror", f: (m: { type?(): string; text?(): string; message?: string }) => void): void;
-  request: { get(u: string): Promise<Reponse> }; waitForURL(u: RegExp): Promise<void>;
+  request: { get(u: string): Promise<Reponse> }; waitForURL(u: RegExp): Promise<void>; reload(): Promise<unknown>;
+  route(u: string, f: (r: Route) => Promise<void>): Promise<void>; unroute(u: string): Promise<void>;
 };
+type Route = { request(): { method(): string }; fulfill(o: { status: number; contentType: string; body: string }): Promise<void>; continue(): Promise<void> };
 type Contexte = { newPage(): Promise<Page>; close(): Promise<void> };
 const { chromium } = createRequire(import.meta.url)("playwright") as
   { chromium: { launch(): Promise<{ newContext(): Promise<Contexte>; close(): Promise<void> }> } };
@@ -63,6 +65,15 @@ async function auditer(page: Page, ecran: string): Promise<void> {
 function surveiller(page: Page, erreurs: string[]): void {
   page.on("console", (m) => { if (m.type?.() === "error") erreurs.push(m.text?.() ?? ""); });
   page.on("pageerror", (e) => erreurs.push(e.message ?? String(e)));
+}
+
+/** Revue du 21/12 : les GET de `chemin` répondent 503 (ou sont retardés de `retardMs`) ; les autres méthodes passent. */
+async function panneGet(page: Page, chemin: string, retardMs = 0): Promise<void> {
+  await page.route(`**${chemin}`, async (r) => {
+    if (r.request().method() !== "GET") return r.continue();
+    if (retardMs > 0) { await new Promise((ok) => setTimeout(ok, retardMs)); return r.continue(); }
+    return r.fulfill({ status: 503, contentType: "application/json", body: JSON.stringify({ erreur: "panne simulée (test)" }) });
+  });
 }
 
 async function titre(page: Page, t: string): Promise<void> {
@@ -163,6 +174,16 @@ try {
   await auditer(page, "Sites et routeurs");
   const redirection = await telecharger(page, page.getByRole("link", { name: "Page de connexion du hotspot", exact: true }));
   assert.match((await redirection.body()).toString("utf8"), /<html/i);
+  // Revue du 21/12 : /v1/moi en panne (503) au rechargement → l'erreur et « Réessayer », jamais un renvoi à la connexion.
+  await panneGet(page, "/v1/moi");
+  await page.reload();
+  await titre(page, "Service momentanément injoignable");
+  await page.getByText("panne simulée (test)").waitFor();
+  assert.match(page.url(), /#\/sites$/, `pas de renvoi à la connexion : ${page.url()}`);
+  await auditer(page, "Service momentanément injoignable");
+  await page.unroute("**/v1/moi");
+  await page.getByRole("button", { name: "Réessayer" }).click();
+  await titre(page, "Sites et routeurs");
   console.log("ok : parcours 1 — compte créé sans session, connexion refusée avant confirmation, lien suivi, connexion, site déclaré, commande d'enrôlement affichée");
 
   // Compte marchand MoneyFusion (ADR 0024) : un lien hors du faux serveur est refusé ; le bon lien est enregistré, et la

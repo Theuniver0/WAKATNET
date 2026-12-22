@@ -11,7 +11,7 @@ import { aller, useChemin } from "./routeur.ts";
 import { Sites } from "./Sites.tsx";
 import { Verifier } from "./Verifier.tsx";
 import { CompteMarchand } from "./CompteMarchand.tsx";
-import { Alerte } from "./ui.tsx";
+import { Alerte, Ecran } from "./ui.tsx";
 
 type Page = { chemin: string; libelle: string; roles: Role[]; rendu: (moi: Moi) => ReactElement };
 
@@ -42,13 +42,15 @@ export function App() {
   const [panne, setPanne] = useState<string | null>(null);
   const chemin = useChemin();
 
+  // Revue du 21/12 : seule une réponse 401 déconnecte. Une autre erreur (503, réseau) laisse la session telle quelle,
+  // s'affiche, et se réessaie ; avant ce correctif, elle renvoyait à #/connexion.
   const charger = useCallback(async () => {
+    setPanne(null);
     try {
       setMoi(await appel<Moi>("GET", "/v1/moi", { sans401: true }));
-      setPanne(null);
     } catch (e) {
       if (e instanceof ErreurApi && e.statut === 401) setMoi(null);
-      else { setMoi(null); setPanne(messageDe(e)); }
+      else setPanne(messageDe(e));
     }
   }, []);
 
@@ -68,7 +70,11 @@ export function App() {
 
   const pages = moi ? PAGES.filter((p) => p.roles.includes(moi.role)) : [];
   let contenu: ReactElement;
-  if (moi === undefined) contenu = <p role="status">Chargement…</p>;
+  if (moi === undefined) {
+    contenu = panne
+      ? <Ecran titre="Service momentanément injoignable"><p>Votre session n'est pas fermée : réessayez dans un instant.</p></Ecran>
+      : <p role="status">Chargement…</p>;
+  }
   else if (cible === "/verifier") contenu = <Verifier />;
   else if (moi === null) contenu = cible === "/inscription" ? <Inscription apres={charger} /> : <Connexion apres={charger} />;
   else if (cible === "/totp") contenu = <Totp apres={charger} />;
@@ -94,6 +100,7 @@ export function App() {
       ) : null}
       <main id="contenu" tabIndex={-1}>
         <Alerte message={panne} />
+        {panne ? <p><button type="button" onClick={() => void charger()}>Réessayer</button></p> : null}
         {contenu}
       </main>
     </>
