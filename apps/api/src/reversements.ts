@@ -34,13 +34,17 @@ export type Reversement = { reference: string; montant: bigint; statut: string; 
 export async function traiterReversement(base: Base, f: FournisseurPaiement, r: Reversement, destination: string,
   delaiMs = DELAI_REVERSEMENT_MS): Promise<string> {
   if (!f.payout || !f.verifyPayout) throw new Error(`fournisseur ${f.id} : pas de reversement`);
+  // Règle A1, comme paiement.ts : montant entier sûr > 0, vérifié AVANT tout changement d'état et tout ordre ; le
+  // reversement reste dans son état (revue du 21/12, N7).
+  const montant = Number(r.montant);
+  if (!Number.isSafeInteger(montant) || montant <= 0) throw new Error("montant du reversement hors des entiers sûrs (A1)");
   const verdict = async (statut: string, refF: string | null) => {
     const [x] = await base.$queryRaw<{ s: string }[]>`SELECT app.reversement_verdict(${r.reference}, ${statut}, ${refF}) AS s`;
     return x.s;
   };
   const envoyer = async (): Promise<string> => {
     try {
-      const res = await borne((signal) => f.payout!({ reference: r.reference, montant: Number(r.montant), devise: "XOF", destination, signal }), delaiMs);
+      const res = await borne((signal) => f.payout!({ reference: r.reference, montant, devise: "XOF", destination, signal }), delaiMs);
       if (res.statut === "SUCCEEDED" || res.statut === "FAILED") return verdict(res.statut, res.referenceFournisseur);
       if (res.statut === "PENDING") return verdict("SENT", res.referenceFournisseur);
       return "EN_DOUTE";                                                 // « inconnu » à l'envoi : on ne sait pas

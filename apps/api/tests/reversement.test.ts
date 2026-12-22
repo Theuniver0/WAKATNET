@@ -207,3 +207,44 @@ test("tour : une erreur sur un reversement est rendue avec lui, et les suivants 
     });
   });
 });
+
+/** Fournisseur et base factices qui comptent les appels : sans base réelle, aucun argent ne bouge. */
+function espions() {
+  const montants: number[] = [];
+  let sqlAppels = 0;
+  const f = {
+    id: "espion",
+    async payout(d: { reference: string; montant: number }) { montants.push(d.montant); return { referenceFournisseur: "x", statut: "PENDING" as const }; },
+    async verifyPayout() { return { statut: "INCONNU" as const }; },
+  } as unknown as Parameters<typeof traiterReversement>[1];
+  const base = { $queryRaw: async () => { sqlAppels++; return [{ ok: true, s: "SENT" }]; } } as unknown as Base;
+  return { f, base, montants, sql: () => sqlAppels };
+}
+
+test("revue du 21/12 (N7) : montant hors des entiers sûrs → refus AVANT tout changement d'état et tout ordre (A1)", async () => {
+  for (const montant of [2n ** 53n, 2n ** 63n - 1n, 0n, -5n]) {
+    for (const statut of ["CREATED", "EN_DOUTE"]) {
+      const e = espions();
+      await assert.rejects(traiterReversement(e.base, e.f, { reference: ref(), montant, statut, envois: 1 }, DEST), /entiers sûrs/, `${montant} ${statut}`);
+      assert.equal(e.sql(), 0, "aucun passage EN_DOUTE ni verdict");
+      assert.deepEqual(e.montants, [], "aucun ordre au fournisseur");
+    }
+  }
+});
+
+test("propriété (N7, A1) : un ordre n'est envoyé que pour un montant entier sûr > 0, et du montant exact", async () => {
+  await fc.assert(fc.asyncProperty(fc.bigInt({ min: -(2n ** 64n), max: 2n ** 64n }), async (montant) => {
+    const e = espions();
+    const r = { reference: ref(), montant, statut: "CREATED", envois: 0 };
+    const sur = montant > 0n && montant <= BigInt(Number.MAX_SAFE_INTEGER);
+    if (sur) {
+      await traiterReversement(e.base, e.f, r, DEST);
+      assert.equal(e.montants.length, 1);
+      assert.equal(BigInt(e.montants[0]), montant, "montant envoyé = montant enregistré, au franc près");
+    } else {
+      await assert.rejects(traiterReversement(e.base, e.f, r, DEST), /entiers sûrs/);
+      assert.deepEqual(e.montants, []);
+      assert.equal(e.sql(), 0);
+    }
+  }), { numRuns: 300 });
+});
